@@ -8,7 +8,7 @@ This is the order of work for the first test deployment and the live OneDrive te
 - how we know it passed.
 
 The detailed how-to is in:
-- `DEPLOY-CLOUDFLARE.md` (#69);
+- `DEPLOY-CLOUDFLARE.md` (#76);
 - `ONEDRIVE-PILOT.md`;
 - `EMAIL-SETUP.md`.
 
@@ -21,7 +21,7 @@ We start only when every line is ready. If a line is missing, the day moves; not
 | # | Needed | From | How we confirm it |
 |---|---|---|---|
 | 1 | Collaborator access for `RawandAqel` | Owner | We can push a branch to the repository |
-| 2 | The code to deploy, agreed | Owner | Either #69–#72 are merged into #68's branch, or the owner approves deploying the combined branch. We checked that combination: no conflicts, 334 tests pass |
+| 2 | The code to deploy, agreed | Owner | Either #76–#79 are merged into #68's branch, or the owner approves deploying `rawand/deploy-candidate` (commit `405d932`), which is all four combined. We checked it: no conflicts, 334 tests pass, and a full sample job ran in the real Cloudflare runtime |
 | 3 | Cloudflare account with Workers Paid, R2 and a workers.dev subdomain, two-factor sign-in on | VAPS | Our member invite is accepted, and the plan page shows Workers Paid |
 | 4 | D1 database `vaps-test-db` and R2 bucket `vaps-test-files` | VAPS, or us as a member | Both visible in the dashboard |
 | 5 | The two GitHub secrets, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` | Owner / VAPS | Both names listed under *Settings → Secrets and variables → Actions* (values are never shown) |
@@ -41,14 +41,14 @@ We start only when every line is ready. If a line is missing, the day moves; not
 | 3. Settings | 10 min | Us + VAPS | Add `APP_ORIGIN` (the address). The authorised person generates `ADMIN_SETUP_TOKEN` (`openssl rand -base64 48`) and types it in as a **Secret** | `<address>/api/deployment` shows the deployed commit, `DB` and `FILES` true, and the address |
 | 4. Administrator | 10 min | VAPS administrator | Open `<address>/#setup`, enter the token, choose MA001's password, and keep it in the VAPS vault. Then remove `ADMIN_SETUP_TOKEN` | MA001 signs in; setup shows as closed |
 | 5. Pilot settings | 20 min | MA001, with us | Apply the five setup rules (below). Mark one cylinder **Ready**. Create the test accounts with `scripts/create-account.mjs` while email is off | Every test account signs in and changes its temporary password |
-| 6. Smoke test | 45 min | Us, with the test accounts | One sample job from creation to "Final report issued to the client" (#72), through sampling, the data review, the sampling report, the scope release, a test, team-lead review, QC and final approval | Every step confirms; files download; wrong-person actions are refused; no errors in the browser console |
+| 6. Smoke test | 45 min | Us, with the test accounts | One sample job from creation to "Final report issued to the client" (#78), through sampling, the data review, the sampling report, the scope release, a test, team-lead review, QC and final approval | Every step confirms; files download; wrong-person actions are refused; no errors in the browser console |
 | 7. OneDrive live test | 40 min | Us + the pilot account holder | The authorised person types in the OneDrive settings and secrets. MA001 selects **Connect OneDrive**, and the pilot account approves with the short code. Then run the test in `ONEDRIVE-PILOT.md` and the extra checks (below) | The job folder holds `Sampling` and `Lab`; each file is copied once; there is no second job folder; saves still answer within a few seconds |
 | 8. Backup check | 20 min | Us | Run `scripts/backup/backup.mjs --remote`. Restore into a **new, empty** D1 database and bucket with `restore.mjs`. Delete the restore copy afterwards | Every row count and checksum matches (the first run against Cloudflare) |
 | 9. Report | 15 min | Us | Send the owner a short results table: passed, failed, open issues | Owner has the result the same day |
 
 ### The five setup rules (step 5)
 
-From `WORKFLOW-CLARIFICATIONS.md` (#74). Without them the pilot stalls or loses its checks:
+From `WORKFLOW-CLARIFICATIONS.md` (#80). Without them the pilot stalls or loses its checks:
 1. Assign the QC reviewer duty to someone who is not a team lead. Otherwise every test stops at QC.
 2. Grant *View workbook* and *Download workbook* to both team leads and the QC reviewer.
 3. Give each test job a backup sampling employee, so the data review is not done by the person who entered the data.
@@ -57,7 +57,7 @@ From `WORKFLOW-CLARIFICATIONS.md` (#74). Without them the pilot stalls or loses 
 
 ### Extra OneDrive checks (step 7)
 
-These come from review finding O10 and fix #70. Our test stand-ins could not prove them:
+These come from review finding O10 and fix #77. Our test stand-ins could not prove them:
 - **Same file name twice:** upload a G-sheet with the same name again. Both files must be kept, with the second numbered, never overwritten.
 - **Disconnect and retry:** disconnect, then upload. The panel says the original is saved and the OneDrive copy failed. Reconnect and select **Retry OneDrive copy**: one copy, no duplicate.
   - There is no Disconnect button yet. As MA001, run this in the browser console: `fetch('/api/admin/onedrive', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-VAPS-Request': '1'}, body: JSON.stringify({action: 'disconnect'})})`. A Disconnect button is a small follow-up.
@@ -90,5 +90,5 @@ These come from review finding O10 and fix #70. Our test stand-ins could not pro
    - the email log moves from *Queued* to *Sent* once, with no duplicates.
 2. **Staff pilot (early December):** the five setup rules applied, client notifications off.
 3. **Our next PRs:**
-   - the nightly backup job (`BACKUP-POLICY.md` section 7, #74);
-   - the pre-launch independence checks (`WORKFLOW-CLARIFICATIONS.md`, #74), once VAPS approves them.
+   - the nightly backup job (`BACKUP-POLICY.md` section 7, #80);
+   - the pre-launch independence checks (`WORKFLOW-CLARIFICATIONS.md`, #80), once VAPS approves them.
