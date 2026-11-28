@@ -3,7 +3,7 @@
 Proposal for VAPS approval, 28 Nov 2026. Prepared by Rawand (GitHub: RawandAqel).
 
 It turns the example in item 28 into a policy for the Cloudflare deployment, using:
-- the backup and restore scripts in #69 (`scripts/backup/`);
+- the backup and restore scripts in #76 (`scripts/backup/`);
 - the services VAPS already pays for.
 
 Every Cloudflare and Microsoft fact below is from the providers' documentation, listed under "Sources".
@@ -92,7 +92,7 @@ A deleted D1 database can be undeleted through the Cloudflare API within 7 days 
   3. Delete the test copy.
   4. On the test site, also run one Time Travel restore and undo it with the bookmark.
 - **Record:** date, backup used, table and file counts, time taken, result, and who ran it.
-- **Status today:** the full drill passed locally in Docker on 27 Nov 2026 (`DOCKER.md` in #69). It has not run against Cloudflare yet; it is the first check after the test deployment.
+- **Status today:** the full drill passed locally in Docker on 27 Nov 2026 (`DOCKER.md` in #76). It has not run against Cloudflare yet; it is the first check after the test deployment.
 
 ## 6. Expected cost
 

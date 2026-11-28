@@ -3,7 +3,7 @@
 Prepared by Rawand (GitHub: RawandAqel), 28 Nov 2026, for VAPS approval.
 
 The list is the "Remaining red clarification items" section of `WORKFLOW-IMPLEMENTATION.md`. For each item:
-- what the code does today, checked in the code of #68 plus our PRs, with file references (line numbers are with #70 and #72 applied);
+- what the code does today, checked in the code of #68 plus our PRs, with file references (line numbers are with #77 and #78 applied);
 - our recommendation;
 - whether it blocks the pilot, security or the production launch.
 
@@ -109,7 +109,7 @@ As you asked, nothing non-critical holds up the safe pilot.
 - **Recommendation:**
   - Keep QC mandatory, and assign a QC reviewer who is not a team lead before the pilot.
   - Before launch, add checks that nobody reviews or QC-approves a workbook they produced, and that the QC reviewer is not the lead who approved it.
-  - For the pilot, grant *View workbook* and *Download workbook* to both team leads and the QC reviewer. Today only one team lead has them by default, so the others are refused workbooks they review (finding 7 of the end-to-end walk in #69). Before launch, make that the default.
+  - For the pilot, grant *View workbook* and *Download workbook* to both team leads and the QC reviewer. Today only one team lead has them by default, so the others are refused workbooks they review (finding 7 of the end-to-end walk in #76). Before launch, make that the default.
 - **Blocks:** the pilot setup (a QC reviewer, and workbook access for the reviewers), and launch.
 
 ### 8. Does final reporting need an independent reviewer?
