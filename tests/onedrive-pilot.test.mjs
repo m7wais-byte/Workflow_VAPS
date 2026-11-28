@@ -53,6 +53,10 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === 'GET' && (m = /^\/drives\/drv1\/items\/([^/:]+):\/(.+)$/.exec(path))) { const item = children(m[1]).find((c) => c.name === m[2]); return item ? json({ ...view(item), ...(item.folder ? {} : { size: Buffer.byteLength(item.content || '') }) }) : json({}, 404); }
   if (method === 'PUT' && (m = /^\/drives\/drv1\/items\/([^/:]+):\/(.+):\/content$/.exec(path))) {
     if (!ms.items.has(m[1])) return json({ error: { code: 'itemNotFound' } }, 404);
+    // Names OneDrive refuses ("Restrictions and limitations in OneDrive and SharePoint"), plus a trailing period.
+    if (/["*:<>?/\\|]/.test(m[2]) || /^\s|\s$|\.$/.test(m[2]) || /_vti_/i.test(m[2]) || /^~\$/.test(m[2]) || /^(\.lock|desktop\.ini)$/i.test(m[2]) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(m[2])) {
+      ms.refused = (ms.refused || 0) + 1; return json({ error: { code: 'invalidRequest', message: 'The name is not allowed.' } }, 400);
+    }
     assert.equal(url.searchParams.get('@microsoft.graph.conflictBehavior'), 'rename', 'uploads never replace an existing file');
     let name = m[2]; const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
     for (let n = 1; children(m[1]).some((c) => c.name.toLowerCase() === name.toLowerCase()); n++) name = `${stem} ${n}${ext}`;
@@ -67,7 +71,7 @@ globalThis.fetch = async (input, init = {}) => {
 const { mf, DB, api, call } = await startSitesApi({
   login: 'app/api/auth/login/route.ts', password: 'app/api/auth/password/route.ts', job: 'app/api/jobs/[id]/route.ts',
   files: 'app/api/files/route.ts', admin: 'app/api/admin/onedrive/route.ts', jobCopy: 'app/api/jobs/[id]/onedrive/route.ts', trash: 'app/api/jobs/[id]/trash/route.ts',
-}, 'export * as auth from "./server/auth.ts"; export { resetOneDriveCache, oneDriveConfig } from "./server/onedrive.ts"; export { settleBackground } from "./server/background.ts";', ENV);
+}, 'export * as auth from "./server/auth.ts"; export { resetOneDriveCache, oneDriveConfig, safeName } from "./server/onedrive.ts"; export { settleBackground } from "./server/background.ts";', ENV);
 
 const cookieOf = (c) => c.split(';')[0];
 async function account(employeeId, password) {
@@ -172,6 +176,31 @@ test('two files with the same name: both are preserved; the job shows the name O
   assert.equal(byPath(id + '/Sampling/G-sheet 1.csv').content, 'sample G-sheet v2');
   const row = (await jobCopy()).files.find((f) => f.id === again.data.id);
   assert.deepEqual([row.folder, row.name, row.copyName, row.renamed], ['Sampling', 'G-sheet.csv', 'G-sheet 1.csv', true]);
+});
+
+test('O10: names OneDrive refuses are changed once; the original name stays in Workflow VAPS; a save does not resend them', async () => {
+  const refusedBefore = ms.refused || 0;
+  const cases = [['desktop.ini', '_desktop.ini'], ['CON.csv', '_CON.csv'], ['notes.', 'notes'], ['draft_vti_1.csv', 'draft-vti-1.csv'], ['~$lock.csv', '_lock.csv']];
+  for (const [name, expected] of cases) {
+    const r = await upload(name, 'sampling-sheet', 'sample ' + name);
+    assert.equal(r.status, 201); assert.equal(r.data.name, name, 'the original name is kept in Workflow VAPS');
+    assert.deepEqual(r.data.copy, { status: 'ok', name: expected, renamed: false, savedInVaps: true }, name);
+    assert.equal(byPath(id + '/Sampling/' + expected).content, 'sample ' + name);
+    const row = (await jobCopy()).files.find((f) => f.id === r.data.id);
+    assert.deepEqual([row.name, row.copyName, row.status], [name, expected, 'ok']);
+  }
+  assert.equal(ms.refused || 0, refusedBefore, 'OneDrive refused no name');
+  const puts = ms.calls.filter((c) => c.startsWith('PUT ')).length;
+  await save({ ...sampleJob, description: 'Save after the renamed uploads.' }); await api.settleBackground();
+  assert.equal(ms.calls.filter((c) => c.startsWith('PUT ')).length, puts, 'nothing is uploaded again');
+});
+
+test('safeName follows the OneDrive name rules and leaves allowed names alone', () => {
+  const ok = (n) => !/["*:<>?/\\|#%]/.test(n) && !/^\s|\s$|\.$/.test(n) && !/_vti_/i.test(n) && !/^~\$/.test(n) && !/^(\.lock|desktop\.ini)$/i.test(n) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n) && n.length > 0;
+  for (const n of ['G-sheet.csv', 'PVT workbook v2.xlsx', 'Report 28.11.2026.pdf', 'COM10.csv', 'console.log', 'Contract.pdf']) assert.equal(api.safeName(n), n, n + ' is allowed as it is');
+  const table = { 'a:b.csv': 'a_b.csv', 'report #1 100%.pdf': 'report _1 100_.pdf', ' report.pdf ': '_report.pdf', 'final.': 'final', 'final. . ': 'final', '...': '_', '.lock': '_lock', 'aux': '_aux', 'LPT9.txt': '_LPT9.txt', 'nul.tar.gz': '_nul.tar.gz', 'DESKTOP.INI': '_DESKTOP.INI', 'x_VTI_y.csv': 'x-vti-y.csv' };
+  for (const [from, to] of Object.entries(table)) assert.equal(api.safeName(from), to, from);
+  for (const n of [...Object.keys(table), 'CON', 'com1.', ' ~$x', 'a?b*c', '']) assert.ok(ok(api.safeName(n)), JSON.stringify(n) + ' -> ' + JSON.stringify(api.safeName(n)));
 });
 
 test('OneDrive unavailable: the original stays saved in Workflow VAPS, the job shows the failed copy, MA001 retries', async () => {

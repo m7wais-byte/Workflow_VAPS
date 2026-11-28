@@ -2,10 +2,10 @@
 /**
  * OneDrive pilot: the job's OneDrive copy, shown on every job section (Sites edition only, when configured).
  * Workflow VAPS keeps the original of every file; OneDrive holds a copy in <Job ID>/Sampling or <Job ID>/Lab.
- * Failures say whether the original is saved here; MA001 can retry and connect the VAPS Microsoft account.
+ * Failures say whether the original is saved here; MA001 can retry, and connect or disconnect the VAPS Microsoft account.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CloudOff, LogIn, RefreshCw, UploadCloud } from 'lucide-react';
+import { CloudOff, LogIn, RefreshCw, Unplug, UploadCloud } from 'lucide-react';
 import { serverMode } from './app-storage';
 import { api, type CopyUpload } from './workspace-sync';
 import { filePurposes, sectionFolder, type FilePurpose } from './file-routing';
@@ -25,11 +25,13 @@ export function uploadNotice(u: CopyUpload): { tone: 'ok' | 'warn' | 'risk'; tex
   if (s.status === 'error') return { tone: 'risk', text: `${u.name} is saved in Workflow VAPS. The OneDrive copy failed: ${s.message || 'OneDrive could not be reached.'} ${RETRY_HINT}` };
   if (s.status === 'queued') return { tone: 'ok', text: `${u.name} is saved in Workflow VAPS. The copy to OneDrive (${folder}) is still in progress; this panel shows when it is done.` };
   if (s.renamed) return { tone: 'warn', text: `${u.name} is saved in Workflow VAPS and copied to OneDrive (${folder}) as “${s.name}”, because a file with the same name is already in that folder. Both files are kept.` };
+  if (s.name && s.name !== u.name) return { tone: 'warn', text: `${u.name} is saved in Workflow VAPS and copied to OneDrive (${folder}) as “${s.name}”, because OneDrive does not accept the original name.` };
   return { tone: 'ok', text: `${u.name} is saved in Workflow VAPS and copied to OneDrive (${folder}).` };
 }
 
 function fileNote(f: FileRow): string {
-  if (f.status === 'ok') return f.renamed ? `Saved in OneDrive as “${f.copyName}”: a file with this name was already in the folder. Both are kept.` : 'Copied.';
+  if (f.status === 'ok') return f.renamed ? `Saved in OneDrive as “${f.copyName}”: a file with this name was already in the folder. Both are kept.`
+    : f.copyName && f.copyName !== f.name ? `Saved in OneDrive as “${f.copyName}”: OneDrive does not accept the original name.` : 'Copied.';
   if (f.status === 'replaced') return 'Not copied: this version was replaced in Workflow VAPS before it reached OneDrive.';
   if (f.status === 'copying') return 'Original saved in Workflow VAPS. Copying to OneDrive now.';
   if (f.status === 'uncertain') return `Original saved in Workflow VAPS. ${f.error || 'OneDrive did not confirm the copy.'}`;
@@ -86,6 +88,14 @@ export function OneDrivePanel({ jobId, revision }: { jobId: string; /** Changes 
   const pending = status.files.filter((f) => f.status === 'pending' || f.status === 'copying' || f.status === 'uncertain').length;
   const state = !status.connected ? 'off' : !status.job ? 'pending' : failed ? 'error' : pending ? 'pending' : 'ok';
   const summary = state === 'off' ? 'Not connected · originals saved in Workflow VAPS' : state === 'ok' ? `Synced · ${status.files.filter((f) => f.status === 'ok').length} file${status.files.length === 1 ? '' : 's'}` : state === 'error' ? `${failed} problem${failed === 1 ? '' : 's'} · originals saved in Workflow VAPS` : !status.job ? 'Folders not created yet' : `${pending} waiting`;
+  // MA001: stop copying to OneDrive (the stored sign-in is removed; files stay saved here and are copied after reconnecting).
+  const disconnect = async () => {
+    if (!window.confirm('Disconnect OneDrive? Files stay saved in Workflow VAPS, and new files are copied once OneDrive is connected again.')) return;
+    setBusy(true);
+    try { await api('/api/admin/onedrive', { method: 'POST', json: { action: 'disconnect' } }); setNotice({ tone: 'warn', text: 'OneDrive is disconnected. Files stay saved in Workflow VAPS; connect again to resume copying.' }); setError(''); await load(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
   const retry = async () => {
     setBusy(true);
     try { setStatus(await api<Status>('/api/admin/onedrive', { method: 'POST', json: { action: 'retry', jobId } })); setNotice(null); setError(''); }
@@ -101,6 +111,7 @@ export function OneDrivePanel({ jobId, revision }: { jobId: string; /** Changes 
     <div className="sp-head">
       <p>Workflow VAPS keeps the original of every file. OneDrive holds a copy in <strong>{jobId}/Sampling</strong> or <strong>{jobId}/Lab</strong>{status.job?.folderUrl && <> · <a href={status.job.folderUrl} target="_blank" rel="noreferrer">Open folder (pilot testers only)</a></>}.</p>
       {status.canManage && status.connected && state !== 'ok' && <button type="button" className="outline-button" disabled={busy} onClick={retry}><RefreshCw size={15} aria-hidden /> {busy ? 'Retrying…' : 'Retry OneDrive copy'}</button>}
+      {status.canManage && status.connected && <button type="button" className="outline-button" disabled={busy} onClick={disconnect}><Unplug size={15} aria-hidden /> Disconnect OneDrive</button>}
     </div>
     {status.job?.status === 'error' && <p className="sp-notice sp-risk">Job folders: {status.job.error} The job itself is saved in Workflow VAPS.{status.canManage ? '' : ' ' + RETRY_HINT}</p>}
     {status.files.length ? <div className="client-table-wrap"><table className="client-table sp-table"><thead><tr><th>File</th><th>Type</th><th>Folder</th><th>OneDrive</th><th>Details</th></tr></thead><tbody>

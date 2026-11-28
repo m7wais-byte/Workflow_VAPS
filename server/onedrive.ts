@@ -264,7 +264,23 @@ async function scopeBytes(db: D1Database, jobId: string, fileId: string): Promis
   return unb64(a.dataUrl.slice(a.dataUrl.indexOf(",") + 1)).buffer as ArrayBuffer;
 }
 
-const safeName = (n: string) => n.replace(/["*:<>?/\\|#%]/g, "_").replace(/^[.\s~$]+/, "_");
+/**
+ * The name a file gets in OneDrive. Microsoft refuses some names in OneDrive and SharePoint ("Restrictions and
+ * limitations in OneDrive and SharePoint"):
+ * - the characters " * : < > ? / \ | (and # % in some tenants);
+ * - leading or trailing spaces, and a trailing period;
+ * - the names .lock, CON, PRN, AUX, NUL, COM0–COM9, LPT0–LPT9 and desktop.ini, and names starting with ~$;
+ * - _vti_ anywhere in the name.
+ * A refused name would fail on every attempt, so it is changed here instead. The original name stays in Workflow VAPS.
+ */
+const RESERVED_STEM = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+export const safeName = (raw: string) => {
+  let n = raw.replace(/["*:<>?/\\|#%]/g, "_").replace(/_vti_/gi, "-vti-");
+  n = n.replace(/^[.\s~$]+/, "_").replace(/[\s.]+$/, "") || "_";
+  // Reserved names, with or without an extension ("CON", "con.csv"), and desktop.ini.
+  if (RESERVED_STEM.test(n.split(".")[0]) || n.toLowerCase() === "desktop.ini") n = "_" + n;
+  return n;
+};
 export type FileStatus = SyncStatus & { name?: string; renamed?: boolean; savedInVaps?: boolean };
 
 const REPLACED = "This version is no longer in Workflow VAPS (it was replaced), so it was not copied.";
