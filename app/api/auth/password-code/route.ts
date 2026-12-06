@@ -1,6 +1,6 @@
 import { apiEnv } from "../../../../server/env";
 import { database } from "../../../../server/api";
-import { assertSameOrigin, authConfig, clientAddress, handle, readJson, reply } from "../../../../server/http";
+import { assertSameOrigin, authConfig, clientAddress, handle, isLocalRequest, readJson, reply } from "../../../../server/http";
 import { audit, requestPasswordCode, RESET_CODE_MINUTES, RESET_CODE_SENT } from "../../../../server/auth";
 import { isUncertain, mailerFrom, passwordCodeMail, recipientAllowed } from "../../../../server/mail";
 import { background } from "../../../../server/background";
@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
  * "Forgot your password or setting it up for the first time?" step 1: { identifier } (work email, employee ID or
  * username). Always the same 202 reply, whether or not a code was issued, so the reply never reveals an account.
  * The code goes only to the account's sign-in email, directly through the mail provider (never the mail_outbox), after
- * the reply, so the reply also takes the same time either way. In test mail mode (local development only) the code is
- * returned for the screen, as invitations return their link.
+ * the reply, so the reply also takes the same time either way. In test mail mode the code is returned for the screen,
+ * but only to a request made on this computer (localhost): unlike an invitation link, it goes to anyone who asks, so a
+ * deployed site or another machine on the network never receives it, even if test mode were switched on by mistake.
  */
 export function POST(request: Request) {
   return handle(async () => {
@@ -32,6 +33,6 @@ export function POST(request: Request) {
         }
       });
     }
-    return reply({ sent: true, message: RESET_CODE_SENT, ...(issued && mailer?.mode === "test" ? { testCode: issued.code } : {}) }, 202);
+    return reply({ sent: true, message: RESET_CODE_SENT, ...(issued && mailer?.mode === "test" && isLocalRequest(request) ? { testCode: issued.code } : {}) }, 202);
   });
 }

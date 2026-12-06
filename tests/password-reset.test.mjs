@@ -24,14 +24,15 @@ const { mf, DB, api } = await startSitesApi({
 ].join('\n'), { MAIL_PROVIDER: 'test', MAIL_ALLOWED_RECIPIENTS: '*' });
 const env = globalThis.__vapsTestEnv;
 
-const ORIGIN = 'https://vaps.example';
+// Local development address: in test mail mode the code is shown on screen only for a request made on this computer.
+const ORIGIN = 'http://localhost:3000';
 /** A browser on the VAPS site, from one client address (CF-Connecting-IP), so each test has its own address limits. */
-async function call(route, { json, cookie, address = '198.51.100.1', origin = ORIGIN, marker = true, method = 'POST' } = {}) {
+async function call(route, { json, cookie, address = '198.51.100.1', origin = ORIGIN, marker = true, method = 'POST', base = ORIGIN } = {}) {
   const h = new Headers({ 'CF-Connecting-IP': address });
   if (json !== undefined) h.set('Content-Type', 'application/json');
   if (method !== 'GET') { if (origin) h.set('Origin', origin); if (marker) h.set('X-VAPS-Request', '1'); }
   if (cookie) h.set('Cookie', cookie);
-  const response = await api[route][method](new Request(ORIGIN + '/api/auth/' + route, { method, headers: h, body: json !== undefined ? JSON.stringify(json) : undefined }), { params: Promise.resolve({}) });
+  const response = await api[route][method](new Request(base + '/api/auth/' + route, { method, headers: h, body: json !== undefined ? JSON.stringify(json) : undefined }), { params: Promise.resolve({}) });
   const text = await response.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
   return { status: response.status, data, setCookie: response.headers.get('Set-Cookie') || '' };
 }
@@ -276,3 +277,12 @@ test('both routes refuse requests from another site or without the workspace mar
 });
 
 test.after(async () => { await api.settleBackground(); globalThis.fetch = realFetch; await mf.dispose(); });
+
+test('test mail mode: the code is shown on screen only on this computer, never on another address', async () => {
+  const remote = 'https://vaps.example';
+  const r = await call('code', { json: { identifier: 'yaqeen@vaps.example.test' }, address: '198.51.100.250', origin: remote, base: remote });
+  assert.equal(r.status, 202);
+  assert.equal(r.data.testCode, undefined, 'no code in the reply for a non-local address');
+  await api.settleBackground();
+  assert.ok(outboxTo('yaqeen@vaps.example.test').length >= 1, 'the code still goes to the mailbox');
+});

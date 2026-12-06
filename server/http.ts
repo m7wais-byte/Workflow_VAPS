@@ -33,6 +33,8 @@ export function authConfig(env: Record<string, unknown>): AuthConfig {
 export const SESSION_COOKIE = "__Host-vaps_session";
 const DEV_COOKIE = "vaps_session";
 const isLocal = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+/** The request was made to this computer itself (local development), never a deployed address. */
+export const isLocalRequest = (request: Request) => isLocal(new URL(request.url));
 /** `__Host-` cookies need HTTPS (browsers also accept them on http://localhost). Plain-HTTP non-local hosts get no Secure flag. */
 export const cookieName = (request: Request) => { const url = new URL(request.url); return url.protocol === "https:" || isLocal(url) ? SESSION_COOKIE : DEV_COOKIE; };
 
