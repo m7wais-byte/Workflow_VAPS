@@ -2,7 +2,7 @@
  * Employee sign-in: accounts, server sessions, failed-attempt throttling and password changes (Cloudflare D1).
  * The acting employee is always taken from the session row, never from the request body, URL or browser storage.
  */
-import { burnPasswordCheck, hashPassword, needsRehash, passwordProblem, randomToken, sha256Hex, temporaryPassword, verifyPassword } from "./passwords";
+import { burnPasswordCheck, hashPassword, needsRehash, passwordProblem, randomToken, sha256Hex, sixDigitCode, temporaryPassword, verifyPassword } from "./passwords";
 import { fail, readCookie, cookieName, type AuthConfig } from "./http";
 
 export type AccountRow = { id: string; username: string; email: string | null; employee_id: string; password_hash: string; must_change_password: number; active: number; activated_at: string | null; password_changed_at: string | null; created_at: string; updated_at: string };
@@ -42,15 +42,15 @@ export function auditStatement(db: D1Database, entry: AuditInput, at = new Date(
 }
 export async function audit(db: D1Database, entry: AuditInput, at = new Date().toISOString()) { await auditStatement(db, entry, at).run(); }
 
-async function throttleState(db: D1Database, key: string, now: number) {
+async function throttleState(db: D1Database, key: string, now: number, windowMinutes = WINDOW_MINUTES) {
   const row = await db.prepare("SELECT failures, window_started_at, locked_until FROM auth_throttle WHERE key = ?").bind(key).first<{ failures: number; window_started_at: string; locked_until: string | null }>();
   if (!row) return { failures: 0, locked: false };
   const locked = !!row.locked_until && Date.parse(row.locked_until) > now;
-  const fresh = Date.parse(row.window_started_at) + minutes(WINDOW_MINUTES) > now;
+  const fresh = Date.parse(row.window_started_at) + minutes(windowMinutes) > now;
   return { failures: fresh ? row.failures : 0, locked };
 }
-async function recordFailure(db: D1Database, key: string, limit: number, now: number) {
-  const state = await throttleState(db, key, now);
+async function recordFailure(db: D1Database, key: string, limit: number, now: number, windowMinutes = WINDOW_MINUTES) {
+  const state = await throttleState(db, key, now, windowMinutes);
   const failures = state.failures + 1;
   const windowStart = state.failures ? undefined : new Date(now).toISOString();
   const lockedUntil = failures >= limit ? new Date(now + minutes(LOCK_MINUTES)).toISOString() : null;
@@ -301,6 +301,125 @@ export async function acceptInvitation(db: D1Database, config: AuthConfig, input
   await audit(db, { accountId: invitation.account_id, employeeId: invitation.employee_id, action: "account.activated", target: invitation.account_id }, at);
   const account = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(invitation.account_id).first<AccountRow>();
   return startSession(db, config, account!, nowDate);
+}
+
+/* ---------- Self-service password reset (6-digit code by email) ---------- */
+
+/**
+ * "Forgot your password or setting it up for the first time?": the employee enters a work email or employee ID and
+ * receives a 6-digit code at the sign-in email of that account, then chooses a password with it. The administrator
+ * never issues or sees it. Only a SHA-256 hash of "<account id>:<code>" is stored (table password_reset_codes, one open
+ * code per account); the code is never logged, audited or kept anywhere else.
+ */
+export const RESET_CODE_SENT = "If that account exists and has a work email, we sent a 6-digit code to it. It expires in 15 minutes.";
+/** One message for every unusable code: wrong, expired, used up, never sent, or an unknown or inactive account. */
+export const RESET_CODE_INVALID = "The code is wrong or has expired. Ask for a new code.";
+export const RESET_TOO_MANY_REQUESTS = "Too many requests. Try again later.";
+export const RESET_TOO_MANY_ATTEMPTS = "Too many attempts. Try again later.";
+export const RESET_CODE_MINUTES = 15;
+const CODE_ATTEMPTS = 5, CODES_PER_ACCOUNT = 3, REQUESTS_PER_ADDRESS = 10, RESET_WINDOW_MINUTES = 60, VERIFY_ADDRESS_LIMIT = 20;
+/** Request counters are fixed windows: the count decides, so they never set a lock. */
+const COUNT_ONLY = Number.POSITIVE_INFINITY;
+const codeHash = (accountId: string, code: string) => sha256Hex(accountId + ":" + code);
+
+export type CodeDelivery = { mode: string | null; allowed: (address: string) => boolean };
+export type IssuedCode = { code: string; to: string; accountId: string; employeeId: string; expiresAt: string };
+
+/**
+ * Issues a code when one may be sent; the caller emails it. Returns null (audited with the reason) for an unknown,
+ * inactive or email-less account, an account over its hourly limit, email switched off, or a recipient outside
+ * MAIL_ALLOWED_RECIPIENTS: the caller gives the same reply either way. Too many requests from one address: 429.
+ * A code is stored only when it can be sent, so a refused request never replaces a code already on its way.
+ */
+export async function requestPasswordCode(db: D1Database, input: { identifier: unknown; address: string }, employeeActive: EmployeeCheck, delivery: CodeDelivery, nowDate = new Date()): Promise<IssuedCode | null> {
+  const now = nowDate.getTime(), at = nowDate.toISOString();
+  const identifier = normalizeUsername(input.identifier);
+  // Every request from an address counts, whatever the identifier: 10 per hour.
+  const addressKey = "reset:addr:" + input.address;
+  if ((await throttleState(db, addressKey, now, RESET_WINDOW_MINUTES)).failures >= REQUESTS_PER_ADDRESS) {
+    await audit(db, { action: "auth.reset_code_suppressed", target: identifier.slice(0, 254) || "-", detail: { reason: "address limit" } }, at);
+    throw fail(429, RESET_TOO_MANY_REQUESTS);
+  }
+  await recordFailure(db, addressKey, COUNT_ONLY, now, RESET_WINDOW_MINUTES);
+  const account = identifier && identifier.length <= 254 ? await findAccount(db, identifier) : null;
+  const skip = async (reason: string, action = "auth.reset_code_suppressed") => {
+    await audit(db, { accountId: account?.id, employeeId: account?.employee_id, action, target: identifier.slice(0, 254) || "-", detail: { reason } }, at);
+    return null;
+  };
+  if (!account) return skip("unknown");
+  if (!account.active || !(await employeeActive(account.employee_id))) return skip("inactive");
+  if (!account.email) return skip("no email");
+  // At most 3 codes per account per hour; further requests are answered the same way and send nothing.
+  const accountKey = "reset:account:" + account.id;
+  if ((await throttleState(db, accountKey, now, RESET_WINDOW_MINUTES)).failures >= CODES_PER_ACCOUNT) return skip("account limit");
+  if (!delivery.mode) return skip("mail off");
+  if (!delivery.allowed(account.email)) return skip("recipient not allowed", "auth.reset_code_blocked");
+  const code = sixDigitCode(), expiresAt = new Date(now + minutes(RESET_CODE_MINUTES)).toISOString();
+  // A new code replaces the previous one (and its attempt count).
+  await db.prepare(`INSERT INTO password_reset_codes (account_id, code_hash, expires_at, attempts, created_at, address) VALUES (?, ?, ?, 0, ?, ?)
+    ON CONFLICT(account_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, created_at = excluded.created_at, address = excluded.address`)
+    .bind(account.id, await codeHash(account.id, code), expiresAt, at, input.address).run();
+  await recordFailure(db, accountKey, COUNT_ONLY, now, RESET_WINDOW_MINUTES);
+  return { code, to: account.email, accountId: account.id, employeeId: account.employee_id, expiresAt };
+}
+
+/**
+ * Sets a new password with an emailed code and signs the employee in. Every unusable code gets RESET_CODE_INVALID
+ * (400) after a dummy password check, so unknown, expired and wrong take similar time. 5 wrong codes delete the code.
+ * A password that breaks the rules is refused only after the code matched, and leaves the code usable.
+ * Success: new hash, no forced change, code deleted, the account's sign-in lockout cleared (someone else's guessing
+ * never strands the employee), every session revoked, audited, then a new session.
+ */
+export async function resetPasswordWithCode(db: D1Database, config: AuthConfig, input: { identifier: unknown; code: unknown; password: unknown; address: string }, employeeActive: EmployeeCheck, nowDate = new Date()) {
+  const now = nowDate.getTime(), at = nowDate.toISOString();
+  const identifier = normalizeUsername(input.identifier), target = identifier.slice(0, 254) || "-";
+  const code = typeof input.code === "string" ? input.code.trim() : "";
+  const password = typeof input.password === "string" ? input.password : "";
+  const addressKey = "reset-verify:addr:" + input.address;
+  if ((await throttleState(db, addressKey, now)).locked) {
+    await burnPasswordCheck(password || "x");
+    await audit(db, { action: "auth.password_reset_blocked", target, detail: { reason: "address limit" } }, at);
+    throw fail(429, RESET_TOO_MANY_ATTEMPTS);
+  }
+  const refuse = async (reason: string, account?: AccountRow | null) => {
+    await burnPasswordCheck(password || "x");
+    await recordFailure(db, addressKey, VERIFY_ADDRESS_LIMIT, now);
+    await audit(db, { accountId: account?.id, employeeId: account?.employee_id, action: "auth.password_reset_failed", target, detail: { reason } }, at);
+    return fail(400, RESET_CODE_INVALID);
+  };
+  if (!identifier || identifier.length > 254 || !/^\d{6}$/.test(code)) throw await refuse("format");
+  const account = await findAccount(db, identifier);
+  const row = account ? await db.prepare("SELECT code_hash, expires_at, attempts FROM password_reset_codes WHERE account_id = ?").bind(account.id).first<{ code_hash: string; expires_at: string; attempts: number }>() : null;
+  if (!account || !row) throw await refuse(account ? "no code" : "unknown", account);
+  if (row.expires_at <= at || row.attempts >= CODE_ATTEMPTS) {
+    await db.prepare("DELETE FROM password_reset_codes WHERE account_id = ? AND code_hash = ?").bind(account.id, row.code_hash).run();
+    throw await refuse("expired", account);
+  }
+  if (!account.active || !(await employeeActive(account.employee_id))) throw await refuse("inactive", account);
+  if (!timingSafeEqualHex(await codeHash(account.id, code), row.code_hash)) {
+    // Counted on the stored row itself, so parallel guesses cannot exceed 5 in total; the 5th deletes the code.
+    await db.batch([
+      db.prepare("UPDATE password_reset_codes SET attempts = attempts + 1 WHERE account_id = ? AND code_hash = ?").bind(account.id, row.code_hash),
+      db.prepare("DELETE FROM password_reset_codes WHERE account_id = ? AND attempts >= ?").bind(account.id, CODE_ATTEMPTS),
+    ]);
+    throw await refuse(row.attempts + 1 >= CODE_ATTEMPTS ? "wrong code, code deleted" : "wrong code", account);
+  }
+  const problem = passwordProblem(password, account.username);
+  if (problem) throw fail(400, problem);
+  const hash = await hashPassword(password);
+  // One batch. The code is deleted first and everything else depends on that: if the same code is sent twice at once,
+  // only one request changes the password, and the other cannot revoke the winner's new session.
+  const changedHere = "EXISTS (SELECT 1 FROM accounts WHERE id = ? AND password_hash = ?)";
+  const [used] = await db.batch([
+    db.prepare("DELETE FROM password_reset_codes WHERE account_id = ? AND code_hash = ? AND expires_at > ? AND attempts < ?").bind(account.id, row.code_hash, at, CODE_ATTEMPTS),
+    db.prepare("UPDATE accounts SET password_hash = ?, must_change_password = 0, password_changed_at = ?, updated_at = ? WHERE id = ? AND changes() = 1").bind(hash, at, at, account.id),
+    auditStatement(db, { accountId: account.id, employeeId: account.employee_id, action: "auth.password_reset_self", target: account.id }, at, true),
+    db.prepare(`UPDATE sessions SET revoked_at = ?, revoke_reason = 'password_reset' WHERE account_id = ? AND revoked_at IS NULL AND ${changedHere}`).bind(at, account.id, account.id, hash),
+    db.prepare(`DELETE FROM auth_throttle WHERE key IN (?, ?) AND ${changedHere}`).bind("account:" + account.id, "user:" + account.username, account.id, hash),
+  ]);
+  if (used.meta.changes !== 1) throw fail(400, RESET_CODE_INVALID);
+  const updated = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(account.id).first<AccountRow>();
+  return { ...(await startSession(db, config, updated!, nowDate)), email: updated!.email, changedAt: at };
 }
 
 /* ---------- One-time Administrator setup ---------- */

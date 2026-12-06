@@ -114,7 +114,20 @@ export const sessions = sqliteTable("sessions", {
   revokeReason: text("revoke_reason"),
 }, (t) => [index("sessions_account_idx").on(t.accountId)]);
 
-/** Failed sign-in counters per username and per client address. */
+/**
+ * Self-service password codes (migration 0008). At most one open code per account: a new request replaces it. Only a
+ * SHA-256 hash of "<account id>:<code>" is stored, never the code. Deleted when used or after 5 wrong attempts.
+ */
+export const passwordResetCodes = sqliteTable("password_reset_codes", {
+  accountId: text("account_id").primaryKey(),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  address: text("address"),
+});
+
+/** Failed sign-in counters per username and per client address (also the password-code request limits). */
 export const authThrottle = sqliteTable("auth_throttle", {
   key: text("key").primaryKey(),
   failures: integer("failures").notNull().default(0),

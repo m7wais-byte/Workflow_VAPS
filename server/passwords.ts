@@ -68,6 +68,12 @@ export function temporaryPassword(): string {
   return [chars.slice(0, 4), chars.slice(4, 8), chars.slice(8, 12), chars.slice(12, 16)].map((g) => g.join("")).join("-");
 }
 
+/** A uniformly random 6-digit code (self-service password reset). Rejection sampling: no modulo bias. */
+export function sixDigitCode(): string {
+  const limit = 4_294_000_000; // the largest multiple of 1,000,000 below 2^32
+  for (;;) { const [n] = crypto.getRandomValues(new Uint32Array(1)); if (n < limit) return String(n % 1_000_000).padStart(6, "0"); }
+}
+
 /** 32 random bytes as hex, and its SHA-256 hash (only the hash is stored). */
 export function randomToken(): string { return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join(""); }
 export async function sha256Hex(text: string): Promise<string> {

@@ -3,7 +3,7 @@
  * Sites edition sign-in. The workspace is not mounted until the server confirms a session and returns the records this
  * employee may read. Identity comes only from the HttpOnly session cookie, checked by the server on every request.
  */
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { assetUrl } from "./deployment";
 import { api, ApiError, clearWorkspace, loadWorkspace, onSync, settled, type Me } from "./workspace-sync";
 
@@ -55,7 +55,7 @@ export function AuthGate({ children }: { children: (session: SessionProps) => Re
   if (state.kind === "invite") return <InvitationScreen token={state.token} onDone={(message) => { history.replaceState(null, "", location.pathname + location.search); setState({ kind: "checking" }); void start(message); }} onCancel={() => { history.replaceState(null, "", location.pathname + location.search); setState({ kind: "checking" }); void start(); }} />;
   if (state.kind === "checking") return <div className="login-loading"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /><span>Checking your session…</span></div>;
   if (state.kind === "error") return <LoginLayout><div className="login-card"><span className="eyebrow">EMPLOYEE ACCESS</span><h2>Workspace unavailable</h2><div className="login-error" role="alert"><span>!</span>{state.message}</div><button className="login-submit" type="button" onClick={() => { setState({ kind: "checking" }); void start(); }}>Retry</button></div></LoginLayout>;
-  if (state.kind === "signed-out") return <LoginScreen message={state.message} onSignedIn={() => { setState({ kind: "checking" }); void start(); }} />;
+  if (state.kind === "signed-out") return <LoginScreen message={state.message} onSignedIn={(notice) => { setState({ kind: "checking" }); void start(notice); }} />;
   if (state.kind === "must-change") return <LoginLayout><div className="login-card"><span className="eyebrow">FIRST SIGN-IN</span><h2>Choose your password</h2><p>Your account was issued a temporary password. Choose a personal password to continue.</p><PasswordChangeForm username={state.username} submitLabel="Save password and continue" onChanged={() => { setState({ kind: "checking" }); void start("Password changed. Other sessions were signed out."); }} /><button className="text-button login-alt" type="button" onClick={() => void signOut()}>Sign out</button></div></LoginLayout>;
   return <>{children({ me: state.me, generation: state.generation, signOut, reload: (notice) => void start(notice), notice: state.notice })}</>;
 }
@@ -71,9 +71,10 @@ function LoginLayout({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: () => void }) {
+function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: (notice?: string) => void }) {
   const [form, setForm] = useState({ username: "", password: "" });
   const [show, setShow] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [resetting, setResetting] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault(); if (busy) return;
     setBusy(true); setError("");
@@ -81,6 +82,9 @@ function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: ()
     catch (e) { setError(e instanceof Error ? e.message : "Sign-in failed."); setForm((f) => ({ ...f, password: "" })); }
     finally { setBusy(false); }
   }
+  if (resetting) return <LoginLayout>
+    <PasswordReset identifier={form.username.trim()} onDone={() => onSignedIn("Your password is set and you are signed in. Any other sessions were signed out.")} onCancel={(identifier) => { setForm({ username: identifier, password: "" }); setError(""); setResetting(false); }} />
+  </LoginLayout>;
   return <LoginLayout>
     <form className="login-card" onSubmit={submit}>
       <div className="login-mobile-logo"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /></div>
@@ -94,9 +98,74 @@ function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: ()
       </div>
       {error && <div className="login-error" role="alert"><span>!</span>{error}</div>}
       <button className="login-submit" type="submit" disabled={busy}>{busy ? "Signing in…" : <>Sign In <span>→</span></>}</button>
-      <small className="demo-hint">Forgotten your password? Ask your administrator to issue a temporary one.</small>
+      <button className="text-button login-alt login-forgot" type="button" onClick={() => { setError(""); setResetting(true); }}>Forgot your password or setting it up for the first time?</button>
     </form>
   </LoginLayout>;
+}
+
+/**
+ * "Forgot your password or setting it up for the first time?" in the sign-in card. Step 1 emails a 6-digit code to the
+ * work email on the account; step 2 sets the password with it and signs the employee in. The server answers step 1 the
+ * same way whether or not the account exists, so this screen never says which.
+ */
+function PasswordReset({ identifier: initial, onDone, onCancel }: { identifier: string; onDone: () => void; onCancel: (identifier: string) => void }) {
+  const [step, setStep] = useState<"request" | "code">("request");
+  const [identifier, setIdentifier] = useState(initial);
+  const [form, setForm] = useState({ code: "", password: "", confirm: "" });
+  const [sent, setSent] = useState<{ message: string; testCode?: string } | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  // The button that opened this panel (or the previous step) is gone: move focus to the step's first field.
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { first.current?.focus(); }, [step]);
+  async function requestCode(again: boolean) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const r = await api<{ message: string; testCode?: string }>("/api/auth/password-code", { method: "POST", json: { identifier: identifier.trim() } });
+      setSent({ message: (again ? "New code requested. Use the code from the newest email. " : "") + r.message, testCode: r.testCode });
+      setForm((f) => ({ ...f, code: "" })); setStep("code");
+    } catch (e) { setError(e instanceof Error ? e.message : "The code could not be requested. Please retry."); }
+    finally { setBusy(false); }
+  }
+  async function setPassword(event: FormEvent) {
+    event.preventDefault(); if (busy) return;
+    if (!/^\d{6}$/.test(form.code)) { setError("Enter the 6-digit code from the email."); return; }
+    if (form.password !== form.confirm) { setError("The new passwords do not match."); return; }
+    setBusy(true); setError("");
+    try { await api("/api/auth/password-reset", { method: "POST", json: { identifier: identifier.trim(), code: form.code, password: form.password } }); onDone(); }
+    catch (e) { setError(e instanceof Error ? e.message : "The password could not be set."); setBusy(false); }
+  }
+  return <div className="login-card">
+    <div className="login-mobile-logo"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /></div>
+    <span className="eyebrow">EMPLOYEE ACCESS</span>
+    <h2>Set your password</h2>
+    {step === "request" && <>
+      <p>Enter your work email or employee ID. We will email a 6-digit code to the work email on your account, then you choose your password.</p>
+      <form onSubmit={(e) => { e.preventDefault(); void requestCode(false); }}>
+        <div className="login-fields">
+          <label><span>Work email or employee ID</span><input ref={first} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254} value={identifier} onChange={(e) => { setIdentifier(e.target.value); setError(""); }} /></label>
+        </div>
+        {error && <div className="login-error" role="alert"><span>!</span>{error}</div>}
+        <button className="login-submit" type="submit" disabled={busy}>{busy ? "Sending…" : "Send code"}</button>
+      </form>
+    </>}
+    {step === "code" && <form onSubmit={setPassword}>
+      <p className="login-info" role="status">{sent?.message}</p>
+      {sent?.testCode && <p className="login-info"><strong>Test mail mode:</strong> no email was sent. Your code is <code className="invite-link">{sent.testCode}</code></p>}
+      <input type="text" name="username" autoComplete="username" value={identifier} readOnly hidden />
+      <div className="login-fields">
+        <label><span>6-digit code</span><input ref={first} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={form.code} onChange={(e) => { setForm({ ...form, code: e.target.value.replace(/\D/g, "").slice(0, 6) }); setError(""); }} /></label>
+        <label><span>New password</span><input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={form.password} onChange={(e) => { setForm({ ...form, password: e.target.value }); setError(""); }} /><small className="field-hint">At least 12 characters. A short sentence is easy to remember.</small></label>
+        <label><span>Confirm new password</span><input type="password" autoComplete="new-password" required value={form.confirm} onChange={(e) => { setForm({ ...form, confirm: e.target.value }); setError(""); }} /></label>
+      </div>
+      {error && <div className="login-error" role="alert"><span>!</span>{error}</div>}
+      <button className="login-submit" type="submit" disabled={busy}>{busy ? "Saving…" : "Set password"}</button>
+    </form>}
+    <div className="login-links">
+      {step === "code" && <button className="text-button" type="button" disabled={busy} onClick={() => void requestCode(true)}>Send a new code</button>}
+      <button className="text-button" type="button" onClick={() => onCancel(identifier.trim())}>Back to sign in</button>
+    </div>
+  </div>;
 }
 
 /** Own password change: verifies the current password on the server; other sessions are signed out. */

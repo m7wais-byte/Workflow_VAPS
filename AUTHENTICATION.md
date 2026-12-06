@@ -29,6 +29,13 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 - Stored only as PBKDF2-HMAC-SHA-256 hashes (random 16-byte salt, 100,000 iterations — the Cloudflare Workers maximum) via the platform Web Crypto API. The algorithm and work factor are stored with each hash; hashes are upgraded at the next sign-in if the setting is raised.
 - Minimum 12 characters. Administrators issue random temporary passwords (shown once); the employee must change it before anything else works.
 - *My Profile → Sign-in & password* changes the own password after verifying the current one; all other sessions are revoked.
+- **Self-service reset by email code (migration 0008).** On the sign-in page, *Forgot your password or setting it up for the first time?* asks for the work email or employee ID (or username) and emails a **6-digit code** to the sign-in email on that account. The employee enters the code and a new password and is signed in. This is also how an account created with a temporary password gets its first real password: the administrator never issues, sees or resets staff passwords.
+  - The reply is always the same (HTTP 202, *"If that account exists and has a work email, we sent a 6-digit code to it. It expires in 15 minutes."*), so it never reveals whether the account exists, is inactive, has no email or reached its limit. A code is issued only for an active account of an active employee that has a sign-in email, and only when the email can go out (`MAIL_PROVIDER` set, recipient on `MAIL_ALLOWED_RECIPIENTS`). Otherwise nothing is stored, so a refused request never replaces a code already sent. The email is sent after the reply, so the reply never waits for the mail service.
+  - The code is random (Web Crypto, rejection sampling), expires after **15 minutes** and works **once**; a new request replaces the previous code. Only a SHA-256 hash of `<account id>:<code>` is stored (`password_reset_codes`). The code is never logged, audited or written to the email outbox.
+  - Wrong, expired, used, unknown and inactive all get one message (*"The code is wrong or has expired. Ask for a new code."*) after a dummy password check, so they also take similar time. A new password that breaks the rules is refused only after the code matched, and the code stays usable.
+  - Success, in one database batch: the new password hash, no forced change, the code deleted, the account's sign-in pause cleared (so someone else's guessing never locks the employee out), **every** session of the account ended, audited. Then the employee is signed in, and a short *"your Workflow VAPS password was changed at <time> UTC"* notice goes to the same email (best effort: a failed notice never undoes the change).
+  - Audit entries (never the code): `auth.reset_code_sent`, `auth.reset_code_blocked` (recipient not allowed), `auth.reset_code_suppressed` (reason: unknown, inactive, no email, account limit, mail off, address limit), `auth.reset_code_failed` (the provider refused or did not answer), `auth.password_reset_failed` (with the reason), `auth.password_reset_blocked`, `auth.password_reset_self`.
+- Administrators can still use **Reset password** (Settings → Sign-in accounts) for emergencies, e.g. an account without a work email or while email is off. It issues a temporary password as before.
 
 ### Sessions
 - 256-bit random token in a `__Host-vaps_session` cookie: `HttpOnly; Secure; SameSite=Strict; Path=/`. Only its SHA-256 hash is stored.
@@ -37,6 +44,7 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 
 ### Attack protection
 - **Guessing:** 5 failed attempts per username (or 30 per client address) in 15 minutes pause sign-in for 15 minutes. Unknown, wrong, inactive and paused all return the same message and similar timing.
+- **Password codes:** at most **3 codes per account per hour** (further requests get the same reply and send nothing) and **10 code requests per client address per hour** (then 429 *"Too many requests. Try again later."*, which says nothing about accounts). **5 wrong codes** delete the code. **20 failed code entries from one address in 15 minutes** pause code entry from that address for 15 minutes (429 *"Too many attempts. Try again later."*). With 6 digits, an attacker gets at most 15 guesses per account per hour.
 - **Cross-site requests:** every state-changing request must carry the `X-VAPS-Request: 1` header and come from the site's own origin, in addition to the SameSite=Strict cookie.
 - **Spoofing:** employee IDs in request bodies are ignored or rejected. Workflow state (`operations`) changes only through workflow commands run by the server; "done by" fields in a saved job must name the signed-in employee; the server stamps `lastUpdatedById`.
 
@@ -69,12 +77,12 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 - A Normal User with a duty (e.g. QC reviewer) opens a job while it waits for their action, and not after: once the QC review is done and nothing else is assigned to them, the job closes for them again. The same rule applies to the job list, direct links, workflow actions and file downloads, all checked on the server.
 - With the default permission settings, nobody's access changes: the elevated permissions were already held only by the four Super Users and MA001.
 
-## Email for invitations (needed before launch)
-Invitations are the only email the app sends. Nothing is sent until this is configured, and invitations are refused with "Email is not configured" in the meantime.
+## Email for invitations and password codes (needed before launch)
+Invitations and self-service password codes need email. Nothing is sent until this is configured: invitations are refused with "Email is not configured", and password-code requests get the usual reply but send nothing (staff then need an administrator's **Reset password**).
 
 | Setting | Value | Notes |
 |---|---|---|
-| `MAIL_PROVIDER` | `resend` | Resend's HTTP API, callable from Cloudflare Workers. (`test` = no email, link shown on screen: local development only, never on a deployed site) |
+| `MAIL_PROVIDER` | `resend` | Resend's HTTP API, callable from Cloudflare Workers. (`test` = no email, link shown on screen: local development only, never on a deployed site. In test mode the password code is also shown on screen **to whoever asks for it**, without signing in, so test mode on any site that someone else can reach lets them set any account's password) |
 | `MAIL_FROM` | e.g. `VAPS Workspace <no-reply@<your-domain>>` | Must be on a domain verified with the provider |
 | `RESEND_API_KEY` | **secret** | Stored as a Worker secret, never in the repository |
 | `APP_ORIGIN` | the dashboard URL, e.g. `https://<dashboard host>` | **Required** for invitations: links are built from it, never from a request's Host header |
@@ -89,7 +97,7 @@ DNS on the sending domain (from the provider's dashboard): SPF and DKIM records,
 |---|---|---|
 | D1 binding | `DB` | Already declared in `.openai/hosting.json` |
 | R2 binding | `FILES` | **New**: `.openai/hosting.json` now declares `"r2": "FILES"`. Without it uploads and downloads return "File storage is not configured" |
-| Migrations | `drizzle/0001`–`0005` | 0003–0004 add only; 0005 adds invitations and marks accounts that already have a password as activated. Verified fresh and as upgrades |
+| Migrations | `drizzle/0001`–`0008` | 0003–0004 add only; 0005 adds invitations and marks accounts that already have a password as activated; 0006–0008 only add tables (OneDrive pilot, email outbox, password codes). Verified fresh and as upgrades |
 | `AUTH_SESSION_MAX_HOURS` | optional, default `12` (1–72) | Absolute session lifetime |
 | `AUTH_SESSION_IDLE_MINUTES` | optional, default `120` (5–1440) | Idle timeout |
 | `ADMIN_SETUP_TOKEN` | secret, only for the one-time setup | Remove after the Administrator account exists |
@@ -132,6 +140,7 @@ Nothing is imported automatically. Production starts empty with the built-in def
 ## Verification (local)
 - `tests/import-signed-in.test.mjs`: export → administrator import through the API → signed-in employees receive the jobs (byte for byte), settings, employee IDs (including a renamed and a newly added employee), request book and workbooks (from R2, with workbook permission enforced); imported jobs accept workflow commands; a re-run adds nothing. `tests/migrations.test.mjs`: fresh and upgrade paths.
 - `tests/auth-server.test.mjs` (16 tests) runs the real API route handlers against a local D1 and R2 (Miniflare): sign-in success/failure, unknown vs wrong vs inactive, throttling, cross-site refusal, sign-out, absolute and idle expiry, administrator revocation, deactivated account and employee, password change and revocation of other sessions, forced first-login change, unauthenticated access to every internal API, spoofing attempts, settings/accounts/Trash permissions, QC and scope duties, sampling-record ownership, workbook release, send-to-sampling, no-op saves.
+- `tests/password-reset.test.mjs` runs the two password-code routes against a local D1: identical replies for known and unknown identifiers, the code only in the account's email and stored as a hash, test-mode code on screen only with `MAIL_PROVIDER=test`, one use, expiry, 5 wrong codes, replacement by a new code, 3 per account and 10 per address per hour, 20 failed entries per address, inactive account or employee and no email, the password rules without using up the code, `MAIL_ALLOWED_RECIPIENTS` (in test mode too), two simultaneous uses of one code, and on success: other sessions ended, the sign-in pause cleared, no forced change, signed in, audited without the code, the "password changed" notice.
 - Existing suite: 255 passing, 2 skipped (environment-dependent). The shared-summary API test was also run against a local server with a session.
 - Browser check (Playwright, local dev server with local D1): sign-in, wrong password, forced password change, account creation, client added on one device visible on another, coordinator draft saved under his name, QC approval through the interface applied by the server, lab engineer's direct API attempt refused, revocation returning to sign-in, mobile layout without horizontal overflow.
 
@@ -151,10 +160,10 @@ Nothing is imported automatically. Production starts empty with the built-in def
 2. **Running the migration:** export every browser holding real work, import the authoritative one first, then resolve reported conflicts by hand (there is no merge). Files uploaded in a browser that is not exported are lost to the server (the import warns about job references with no file). Very large exports are limited by the Worker request size (~100 MB); split by browser if needed.
 3. **Password hashing strength:** PBKDF2 at 100,000 iterations is the Workers limit and below OWASP's current PBKDF2 guidance (600,000). It is acceptable with the 12-character minimum and throttling; a memory-hard hash (Argon2id/scrypt) would need a paid CPU allowance or an external auth service.
 4. **Client sharing** remains switched off (`clientSharingEnabled = false`); external links still need client-side identity and per-job allow-lists.
-5. **Housekeeping:** expired session and throttle rows are not purged automatically (small volumes; a scheduled cleanup can be added).
+5. **Housekeeping:** expired session, throttle and password-code rows are not purged automatically (small volumes; a scheduled cleanup can be added).
 6. **Prompt 3 (administrator):** `is_admin` instead of `MA001`, administrator transfer, server-enforced last-administrator rule at account level, and an audit viewer.
 7. **Two job-write paths:** the HTTP routes use `server/workspace.ts`; the data layer's `server/job-store.ts` / `settings-store.ts` apply the same model functions and are used by the import and its tests. Consolidating them is a follow-up.
-8. **Account lifecycle:** there is no self-service password reset (by design: an administrator issues a temporary password). Microsoft 365 sign-in and email notifications are deferred.
+8. **Account lifecycle:** *password reset resolved:* employees reset or first set their own password with an emailed code (see Passwords); administrators keep **Reset password** for emergencies. It works only once email is live (`MAIL_PROVIDER`, `MAIL_ALLOWED_RECIPIENTS`) and for accounts that have a sign-in email. Microsoft 365 sign-in is deferred.
 
 ## Access model status
 - **Super Users and Normal Users:** implemented (see Access roles).

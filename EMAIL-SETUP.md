@@ -1,10 +1,11 @@
 # Email from bsg@visionaps.com (Microsoft Graph, send only)
 
-Workflow VAPS sends three kinds of email from **bsg@visionaps.com**. The sender is fixed in the code: any other `MAIL_SENDER` turns email off. Everything is off until the server settings below are set:
+Workflow VAPS sends four kinds of email from **bsg@visionaps.com**. The sender is fixed in the code: any other `MAIL_SENDER` turns email off. Everything is off until the server settings below are set:
 
 | Email | Sent when | To |
 |---|---|---|
 | Employee invitation | MA001 presses *Send invitation* (Settings → Sign-in accounts) | The work email entered for that employee |
+| Password code and password-changed notice | An employee asks for a code under *Forgot your password or setting it up for the first time?* on the sign-in page; the notice follows when a password was set with it | The sign-in email on that account, nothing else |
 | Employee notification | A workflow action newly lands on an employee: **assignment** (job, sampling, test), **review** (data, report, team-lead, QC, approval), **returned** for correction | The employee's work email (the email on their sign-in account) |
 | Client notification | An approved client-facing milestone: **sampling-report** approved, **interim** (validation results complete), **final-report** issued (sent when the coordinator records that the approved final report was issued to the client, not at VAPS’s internal approval; the client’s own approval is recorded later) | The job's client focal point email (Job Setup) |
 
@@ -28,6 +29,8 @@ Client emails contain only the client progress view: job number, the client's ow
 Every notification ends with a short **Reference** (also shown in the Email log). *Check Sent Items…* shows the subject, recipient, reference and the time of the last attempt to look for in bsg@visionaps.com's **Sent Items**. Retry is enabled only after MA001 ticks *"I checked the Sent Items … and this email is not there"*. The server refuses that retry without the confirmation (409). It records `mail.sent_items_confirmed` in the audit log before sending, then `mail.retried` with the result. API: `POST /api/admin/mail { action: "retry", id, sentItemsChecked: true }`.
 
 Invitations are never retried from the log. If an invitation fails or its outcome is unknown, the invitation is cancelled at once, so a link that arrives late does not work. MA001 sends a new invitation instead. The email body and one-time link are never stored.
+
+**Password codes** (subject *"Workflow VAPS: your password code"*) and the *"your password was changed"* notice are sent directly, like invitations. They never enter `mail_outbox` and do not appear in the Email log. The app keeps neither the code nor the email: only a hash of the code, which expires after 15 minutes and works once, and audit entries without the code (`auth.reset_code_sent`, `auth.reset_code_blocked`, `auth.reset_code_failed`). As for every message sent through Graph, Microsoft keeps a copy in bsg@visionaps.com's **Sent Items**. They follow `MAIL_ALLOWED_RECIPIENTS` like everything else, also in test mode. Nothing is retried: the employee asks for a new code (at most 3 per hour). Details and limits: AUTHENTICATION.md → Passwords.
 
 ## 1. What the VAPS Microsoft 365 administrator configures
 
@@ -73,14 +76,14 @@ e. **Mail flow.** Messages are sent by Exchange Online itself, so the existing S
 | `NOTIFY_CLIENT` | variable | e.g. `sampling-report,interim,final-report`. Unset means off. Enable separately, after the staff rollout |
 | `MAIL_REPLY_TO` | variable, optional | Where replies go, if not bsg@visionaps.com |
 
-A recipient not on `MAIL_ALLOWED_RECIPIENTS` is never contacted. An invitation to that address is refused, and a notification is logged as *blocked*.
+A recipient not on `MAIL_ALLOWED_RECIPIENTS` is never contacted. An invitation to that address is refused, a notification is logged as *blocked*, and no password code is issued for it (the employee sees the usual neutral reply; the audit log records `auth.reset_code_blocked`).
 
 ## 3. Pilot email test (before any real recipient)
 
 Run this only after the OneDrive pilot has passed, the mailbox grant in 1d is verified, and the site owner has approved the test inboxes. The full checklist is in the PR description.
 
 1. Set `MAIL_ALLOWED_RECIPIENTS` to the approved test inboxes only (one staff test inbox, one client test inbox). Set `NOTIFY_STAFF=assignment` and `NOTIFY_CLIENT=sampling-report`. Redeploy.
-2. **Invitation:** invite a test employee record with the staff test inbox. Check that the email comes from bsg@visionaps.com, that the link opens the official dashboard, that a password can be set once, and that a second use is refused.
+2. **Invitation:** invite a test employee record with the staff test inbox. Check that the email comes from bsg@visionaps.com, that the link opens the official dashboard, that a password can be set once, and that a second use is refused. Then sign out and use *Forgot your password or setting it up for the first time?* with the same employee ID: the code email should arrive from bsg@visionaps.com, the code should set a new password once, and the "password changed" notice should follow. These two are not in the Email log.
 3. **Employee notification:** dispatch a sample job with that test employee as the accountable engineer. The email should show the Job ID, the assigned action and a dashboard link to the job.
 4. **Client notification:** give the sample job the client test inbox as client focal point email. Approve its sampling report, then check that the email has only the job number and reference, the milestone and the stage statuses.
 5. In **Settings → Sign-in accounts → Email log**, the three test messages should show *Sent*, exactly once each, with nothing *Failed* or *Outcome unknown*. Rows for other staff on the test job show *Blocked*: that is expected and proves the allow-list works. Each test message should appear once in bsg@visionaps.com's Sent Items and once in its test inbox.

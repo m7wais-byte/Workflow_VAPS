@@ -3998,6 +3998,9 @@ button.wb-cell { cursor:pointer; } button.wb-cell:hover { background:rgba(11,136
 /* Employee sign-in (Sites edition) */
 .login-info { margin-top:16px; padding:10px 12px; border:1px solid #c7dadf; border-radius:6px; background:#f3f9f9; color:#244153; font-size:.875rem; }
 .login-alt { display:block; margin:14px auto 0; }
+.login-forgot { color:var(--teal-dark); text-decoration:underline; text-underline-offset:2px; text-align:center; }
+.login-links { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 18px; margin-top:14px; }
+.login-links .text-button { color:var(--teal-dark); }
 .field-hint { display:block; margin-top:6px; color:#6b818c; font-size:.8125rem; }
 .password-change { max-width:420px; }
 .password-change .login-fields { margin-top:18px; }
