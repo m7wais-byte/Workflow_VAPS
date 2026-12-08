@@ -87,6 +87,13 @@ The OneDrive live test (ONEDRIVE-PILOT.md) needs some of the job flow first.
 
 Settings and secrets entered in the dashboard **survive every deploy**: the build sets `keep_vars`. Leave `MAIL_PROVIDER` unset; email stays off until VAPS IT approves it (EMAIL-SETUP.md).
 
+### Turnstile on sign-in (optional, before Cloudflare Access is removed)
+1. In the Cloudflare dashboard open **Turnstile → Add widget**. Name: `Workflow VAPS sign-in`. Hostnames: the workers.dev address (later also the company address). Widget mode: **Managed**. Pre-clearance: **No**.
+2. Copy the **Site key** and the **Secret key**. In *Worker → Settings → Variables and Secrets* add `TURNSTILE_SITE_KEY` as **Text** and `TURNSTILE_SECRET_KEY` as **Secret**, then **Deploy**.
+3. Check: the sign-in page shows "Verify you are human" above the button; sign-in works; *Forgot your password* step 1 shows it too.
+
+Turnstile is on only while both values exist. To switch it off (for example if sign-in is refused with "The security check could not be verified"), delete either value and deploy: the forms work as before. A wrong secret blocks every sign-in, MA001's included, until it is fixed or removed.
+
 ### OneDrive pilot settings (ONEDRIVE-PILOT.md, step 2)
 Where that document says "Sites panel", use *Worker → Settings → Variables and Secrets*:
 
