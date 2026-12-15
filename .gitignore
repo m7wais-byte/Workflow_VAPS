@@ -57,3 +57,7 @@ vaps-export-*.json
 
 # Backups made by scripts/backup contain operational records: never commit them
 /backups/
+
+# employee profile photos (personal data)
+photos_in/
+photos_out/
