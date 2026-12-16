@@ -27,8 +27,10 @@ THEMES = {
 }
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic"}
 
-FACE_HEIGHT = 0.32   # face height as a share of the output height
-EYE_LINE = 0.42      # face centre this far down from the top
+EYE_DIST = 0.125     # distance between the eyes, as a share of the output width
+EYE_LINE = 0.40      # eye line this far down from the top
+FACE_HEIGHT = 0.34   # used only when the eyes are not found
+FADE = 0.22          # soft fade length when the photo is cut off at the bottom
 
 
 def background(size, theme):
@@ -42,27 +44,59 @@ def background(size, theme):
 
 
 def find_face(rgb):
+    """Return (cx, cy, scale_ref, kind): eye midpoint + eye distance, or face box."""
     gray = cv2.cvtColor(np.array(rgb), cv2.COLOR_RGB2GRAY)
-    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    faces = cascade.detectMultiScale(gray, 1.1, 6, minSize=(gray.shape[1] // 12,) * 2)
+    W = gray.shape[1]
+    D = cv2.data.haarcascades
+    faces = cv2.CascadeClassifier(D + "haarcascade_frontalface_alt2.xml").detectMultiScale(
+        gray, 1.05, 5, minSize=(W // 14, W // 14))
     if len(faces) == 0:
         return None
-    return max(faces, key=lambda f: f[2] * f[3])  # biggest face = the employee
+    x, y, w, h = max(faces, key=lambda f: f[2] * f[3])  # biggest face = the employee
+    roi = gray[y:y + h // 2 + h // 8, x:x + w]
+    eyes = cv2.CascadeClassifier(D + "haarcascade_eye.xml").detectMultiScale(
+        roi, 1.05, 6, minSize=(w // 10, w // 10))
+    eyes = [e for e in eyes if e[1] + e[3] / 2 < h * 0.55]
+    if len(eyes) >= 2:
+        eyes = sorted(eyes, key=lambda e: e[2] * e[3], reverse=True)[:2]
+        (ax, ay), (bx, by) = [(x + e[0] + e[2] / 2, y + e[1] + e[3] / 2) for e in eyes]
+        d = abs(ax - bx)
+        if 0.25 * w < d < 0.6 * w:
+            return ((ax + bx) / 2, (ay + by) / 2, d, "eyes")
+    return (x + w / 2, y + h * 0.42, h, "face")
 
 
 def frame(cut, face, size):
-    """Scale and crop so the face sits in the same place in every photo."""
+    """Scale and crop so the eyes sit in the same place, at the same size, in every photo."""
     w, h = cut.size
     if face is not None:
-        fx, fy, fw, fh = face
-        scale = (FACE_HEIGHT * size) / fh
-        cx, cy = fx + fw / 2, fy + fh / 2
+        cx, cy, ref, kind = face
+        scale = (EYE_DIST if kind == "eyes" else FACE_HEIGHT) * size / ref
     else:  # fallback: use the person's outline (top of head)
         box = cut.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, w, h)
-        pw = box[2] - box[0]
-        scale = (0.70 * size) / pw
+        scale = (0.70 * size) / (box[2] - box[0])
         cx = (box[0] + box[2]) / 2
-        cy = box[1] + (EYE_LINE * size - 0.08 * size) / scale  # leave headroom
+        cy = box[1] + (EYE_LINE - 0.12) * size / scale
+    # Photos cut off at chest level: continue the clothes downwards and fade them out,
+    # so no hard horizontal edge shows inside the frame.
+    src = np.array(cut).astype(np.float32)
+    k = max(2, h // 40)                       # skip the last rows: the matte is weak at the edge
+    row = src[h - k].copy()
+    row[:, 3] = src[h - k:, :, 3].max(axis=0)
+    ext = int(np.ceil(size / scale))
+    fade = max(1.0, FADE * size / scale)
+    ramp = np.clip(1 - np.arange(ext) / fade, 0, 1)
+    tail = np.repeat(row[None], ext, axis=0)
+    tail[:, :, 3] *= ramp[:, None]
+    src[h - k:] = row                           # replace the weak edge rows too
+    arr = np.concatenate([src, tail], axis=0)
+    # soften the left/right edges where the person was cut off by the photo frame
+    side = int(max(2, 0.05 * size / scale))
+    for xs in (np.arange(side), w - 1 - np.arange(side)):
+        if arr[: h, xs[0], 3].mean() > 20:
+            arr[:, xs, 3] *= (np.arange(side) / side)[None, :]
+    cut = Image.fromarray(arr.astype(np.uint8), "RGBA")
+    w, h = cut.size
     big = cut.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
     left = round(cx * scale - size / 2)
     top = round(cy * scale - EYE_LINE * size)
@@ -105,7 +139,7 @@ def main():
         out = bg.copy()
         out.paste(person, (0, 0), person)
         out.save(dst / (f.stem + ".jpg"), quality=92)
-        print(f"ok   {f.name}" + ("   (no face found: framed by outline, check it)" if face is None else ""))
+        print(f"ok   {f.name}" + ("   (no face found: framed by outline, check it)" if face is None else "" if face[3] == "eyes" else "   (eyes not found: framed by face box)"))
 
     print(f"\nDone: {len(files)} photos -> {dst}")
     if no_face:
