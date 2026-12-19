@@ -154,6 +154,17 @@ export const files = sqliteTable("files", {
   uploadedAt: text("uploaded_at").notNull(),
 });
 
+/**
+ * Staff profile photos (migration 0009): one per employee, shown instead of the initials to signed-in staff only.
+ * The bytes are an ordinary `files` row + R2 object, so backups and restores include them. Never public.
+ */
+export const staffPhotos = sqliteTable("staff_photos", {
+  employeeId: text("employee_id").primaryKey(),
+  fileId: text("file_id").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  updatedBy: text("updated_by").notNull(),
+});
+
 /* ---------- Temporary OneDrive for Business pilot (migration 0006). D1 stays the system of record. ---------- */
 
 /** The one connected VAPS Microsoft account. `sealed` / `pending` are AES-GCM encrypted (ONEDRIVE_TOKEN_KEY); never plain tokens. */

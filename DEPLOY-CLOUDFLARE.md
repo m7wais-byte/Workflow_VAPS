@@ -6,7 +6,7 @@ The Sites edition runs on a **VAPS-owned Cloudflare account** as a private test 
 |---|---|---|
 | Worker (the app) | `vaps-workflow-test` | Address: `https://vaps-workflow-test.<account subdomain>.workers.dev`, protected by Cloudflare Access |
 | D1 database | `vaps-test-db` | Jobs, settings, accounts, sessions, audit log |
-| R2 bucket | `vaps-test-files` | Uploaded files (workbooks, G-sheets, report documents) |
+| R2 bucket | `vaps-test-files` | Uploaded files (workbooks, G-sheets, report documents, staff profile photos) |
 | Deploy workflow | `.github/workflows/deploy-test.yml` | Runs on every push to the `deploy/test` branch |
 
 The workflow never creates the database or the bucket. If either is missing it stops and names what to create, so a typo can never start an empty database.

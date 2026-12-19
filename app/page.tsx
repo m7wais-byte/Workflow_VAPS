@@ -40,6 +40,7 @@ import { storeWorkbook } from "./workbook-storage";
 import { cylinderStatusKey, cylinderStatuses, readCylinderStatus, selectable, cylinderStateLabel, type CylinderStatusMap, type EffectiveStatus } from "./cylinder-status";
 import { CylinderRegister } from "./cylinder-register";
 import { teamName } from "./team-name";
+import { StaffFace } from "./staff-photos";
 import { planRecords, planRecordCount, planErrors, legacyPlan, newPlanRow, rowSummary, isSeparator, CASED_HOLE, type SamplingPlanRow } from "./sampling-plan";
 import { coordinator, canWork, type TeamWork } from "./team-workflow";
 import { JobWorkflow } from "./job-workflow";
@@ -1950,7 +1951,7 @@ function Workspace({ session }: { session?: SessionProps }) {
   if (!currentEmployee && session) return <div className="login-loading"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /><span>Your account is not linked to an active employee record. Contact your administrator.</span><button type="button" className="outline-button" onClick={() => void session.signOut()}>Sign out</button></div>;
   if (!currentEmployee) return (
     <main className="login-page">
-      <section className="login-visual" aria-label="VAPS PVT Lab & Sampling introduction">
+      <section className="login-visual" aria-label="VAPS Central introduction">
         <div className="login-brand"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /><span>INTERNAL OPERATIONS</span></div>
         <div className="login-visual-copy"><span className="eyebrow">PETROLEUM LABORATORY SERVICES</span><h1>Technical workflows.<br />Clear responsibility.</h1><p>A focused workspace for managing PVT laboratory jobs, sampling records, and operational accountability.</p></div>
         <div className="login-security"><span className="status-dot" /><div><strong>Local demo environment</strong><small>Prototype credentials and workflow data stay on this device.</small></div></div>
@@ -1959,8 +1960,8 @@ function Workspace({ session }: { session?: SessionProps }) {
         <form className="login-card" onSubmit={handleLogin}>
           <div className="login-mobile-logo"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /></div>
           <span className="eyebrow">EMPLOYEE ACCESS</span>
-          <h2>VAPS PVT Lab & Sampling</h2>
-          <p>Internal Laboratory Workflow Management</p>
+          <h2>VAPS Central</h2>
+          <p>Workflow · PVT Lab & Sampling</p>
           <div className="login-fields">
             <label><span>Employee ID</span><input autoComplete="username" value={loginForm.id} onChange={(event) => { setLoginForm((current) => ({ ...current, id: event.target.value.toUpperCase() })); setLoginError(""); }} placeholder="e.g. MA001" /></label>
             <label><span>Password</span><div className="password-field"><input type={showPassword ? "text" : "password"} autoComplete="current-password" value={loginForm.password} onChange={(event) => { setLoginForm((current) => ({ ...current, password: event.target.value })); setLoginError(""); }} placeholder="Enter password" /><button type="button" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button></div></label>
@@ -1978,7 +1979,7 @@ function Workspace({ session }: { session?: SessionProps }) {
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-logo" src={assetUrl(company.logo)} alt={company.displayName} />
-          <small className="tool-title">PVT Lab <span>&amp; Sampling</span></small>
+          <small className="tool-title">VAPS Central <span>Workflow</span></small>
         </div>
         <nav aria-label="Primary navigation">
           <p className="nav-label">WORKSPACE</p>{hasPermission("createJob") && <button type="button" className="nav-item" onClick={startNewJob}><Plus size={18} /> Create new job</button>}
@@ -2000,7 +2001,7 @@ function Workspace({ session }: { session?: SessionProps }) {
         <div className="user-area">
           {userMenuOpen && <div className="user-menu"><button type="button" onClick={() => { setWorkspaceView("profile"); setUserMenuOpen(false); }}>My Profile</button><button type="button" onClick={logout}>Logout</button></div>}
           <button className="user-card" type="button" onClick={() => setUserMenuOpen((current) => !current)} aria-expanded={userMenuOpen} aria-label={`Account menu for ${currentEmployee.name}`} title={`${currentEmployee.name} · ${directory.positions.find(p=>p.id===currentEmployee.positionId)?.name || currentEmployee.role}`}>
-          <div className="avatar">{currentEmployee.initials}</div>
+          <div className="avatar"><StaffFace id={currentEmployee.id} initials={currentEmployee.initials} /></div>
           <div><strong>{currentEmployee.name}</strong><small>{currentEmployee.role}</small></div>
           <span>⋮</span>
           </button>
@@ -2008,7 +2009,7 @@ function Workspace({ session }: { session?: SessionProps }) {
       </aside>
 
       {(() => { const position = directory.positions.find((p) => p.id === currentEmployee.positionId)?.name || currentEmployee.role; const department = directory.departments.find((d) => d.id === currentEmployee.departmentId)?.name; const teamsOf = (["PVT", "Chemical"] as const).filter((t) => labTeams[t]?.includes(currentEmployee.id)).map((t) => teamName(t) + " team"); const duties = (Object.keys(responsibilityLabels) as (keyof typeof responsibilityLabels)[]).filter((k) => !retiredResponsibilities.includes(k) && roleHolder(responsibilities, k, demoEmployees) === currentEmployee.id).map((k) => responsibilityLabels[k]); return <div className="identity-bar" role="region" aria-label="Current employee">
-        <div className="identity-who"><span className="avatar" aria-hidden="true">{currentEmployee.initials}</span><div><small>Signed in as</small><strong>{currentEmployee.name}</strong><span>{[position, department && department !== position ? department : "", ...teamsOf].filter(Boolean).join(" · ")}</span></div></div>
+        <div className="identity-who"><span className="avatar" aria-hidden="true"><StaffFace id={currentEmployee.id} initials={currentEmployee.initials} /></span><div><small>Signed in as</small><strong>{currentEmployee.name}</strong><span>{[position, department && department !== position ? department : "", ...teamsOf].filter(Boolean).join(" · ")}</span></div></div>
         <div className="identity-duties" aria-label="Configured duties">{duties.length ? duties.map((d) => <span key={d} className="duty-chip">{d}</span>) : <span className="duty-none">No configured duties · assigned work only</span>}</div>
         
         {demoSetup && !serverMode && <div className={"demo-setup-pill" + (demoActive ? " is-on" : "")}><span>Demo setup {demoActive ? "on" : "off"}</span><button type="button" className="text-button" onClick={() => toggleDemoSetup()}>{demoActive ? "Use saved Settings" : "Use demo setup"}</button></div>}
@@ -2020,7 +2021,7 @@ function Workspace({ session }: { session?: SessionProps }) {
             <button className="settings-shortcut" type="button" onClick={() => { setWorkspaceView("settings"); }}><Settings size={18} aria-hidden="true" />Settings</button>
             {workspaceView === "my-work" || workspaceView === "dashboard" ? <span className="top-date">{dashboardDate}</span> : <span className="local-pill"><span className="status-dot" /> {serverMode ? "Shared workspace" : "Local demo"}</span>}
             <button className="icon-button" type="button" aria-label="Notifications">◌<span className="notification-dot" /></button>
-            <button className="top-avatar" type="button" onClick={() => setWorkspaceView("profile")} aria-label="Open my profile">{currentEmployee.initials}</button>
+            <button className="top-avatar" type="button" onClick={() => setWorkspaceView("profile")} aria-label="Open my profile"><StaffFace id={currentEmployee.id} initials={currentEmployee.initials} /></button>
           </div>
         </header>
 
@@ -2045,7 +2046,7 @@ function Workspace({ session }: { session?: SessionProps }) {
           ) : workspaceView === "overview" ? (
             <div className="secondary-view"><button type="button" className="text-button" onClick={() => setWorkspaceView("dashboard")}>← Dashboard</button>
               <section className="page-head"><div><span className="eyebrow">COMPANY OVERVIEW</span><h1>Activity log</h1><p>Recent recorded actions across all jobs. Job progress is on the Dashboard; personal actions stay in My work.</p></div></section>
-              <section className="panel ops-panel overview-activity"><h2>Activity history</h2>{activities.length ? <ul>{activities.slice(0, 50).map((item) => <li key={item.id}><span className="activity-avatar">{demoEmployees.find((employee) => employee.id === item.employeeId)?.initials}</span><div><strong>{employeeName(item.employeeId)}</strong> {item.action}<small>{item.jobId} · {formatDateTime(item.timestamp)}</small></div></li>)}</ul> : <p>No activity yet.</p>}</section>
+              <section className="panel ops-panel overview-activity"><h2>Activity history</h2>{activities.length ? <ul>{activities.slice(0, 50).map((item) => <li key={item.id}><span className="activity-avatar"><StaffFace id={item.employeeId} initials={demoEmployees.find((employee) => employee.id === item.employeeId)?.initials} /></span><div><strong>{employeeName(item.employeeId)}</strong> {item.action}<small>{item.jobId} · {formatDateTime(item.timestamp)}</small></div></li>)}</ul> : <p>No activity yet.</p>}</section>
               {currentEmployee.id === "MA001" && <details className="panel ops-panel"><summary>Administrator · workflow clarification review</summary><ClarificationReview /></details>}
             </div>
           ) : workspaceView === "jobs" ? (
@@ -2107,7 +2108,7 @@ function Workspace({ session }: { session?: SessionProps }) {
           ) : workspaceView === "profile" ? (
             <>
               <section className="page-intro profile-intro"><div><span className="eyebrow">EMPLOYEE · MY PROFILE</span><h1>My Profile</h1><p>Your employee identity, current responsibilities and recent activity.</p></div></section>
-              <section className="profile-hero panel"><div className="profile-avatar">{currentEmployee.initials}</div><div><h2>{currentEmployee.name}</h2><p>{currentEmployee.role}</p><span>{currentEmployee.id}</span></div><div className="profile-state"><span className="status-dot" /> Active employee</div></section>
+              <section className="profile-hero panel"><div className="profile-avatar"><StaffFace id={currentEmployee.id} initials={currentEmployee.initials} /></div><div><h2>{currentEmployee.name}</h2><p>{currentEmployee.role}</p><span>{currentEmployee.id}</span></div><div className="profile-state"><span className="status-dot" /> Active employee</div></section>
               <section className="metric-grid profile-metrics"><article><span>MY JOBS</span><strong>{inbox.length}</strong><small>with a responsibility of yours</small></article><article><span>DO NOW</span><strong>{nowItems.length}</strong><small>tasks ready for you</small></article><article><span>COMING UP</span><strong>{dashboardWork.upcoming.length}</strong><small>not your turn yet</small></article><article><span>WAITING</span><strong>{dashboardWork.waiting.length}</strong><small>with others</small></article></section>
               <div className="profile-grid">
                 <section className="panel"><div className="panel-heading"><span className="section-number">01</span><div><h2>My jobs</h2><p>Jobs where you hold a responsibility, and your part in each.</p></div></div><div className="profile-work-list">{inbox.map((row) => <article key={row.jobId}><div><strong>{row.jobNumber}</strong><span>{row.client}</span></div><div><span className="stage-chip">{row.stage}</span><small>{row.roles.join(" · ")}</small></div></article>)}{!inbox.length && <p>No jobs currently include a responsibility of yours.</p>}</div></section>

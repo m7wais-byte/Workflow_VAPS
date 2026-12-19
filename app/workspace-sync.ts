@@ -161,7 +161,7 @@ export async function uploadToServer(file: File, anyType: boolean, target?: Uplo
   const form = new FormData(); form.set("file", file); if (anyType) form.set("anyType", "1");
   if (target) { form.set("jobId", target.jobId); form.set("purpose", target.purpose); }
   const { id, name, size, type, copy } = await api<{ id: string; name: string; size: number; type: string; copy?: CopyResult }>("/api/files", { method: "POST", body: form });
-  // The OneDrive copy is secondary: the Workflow VAPS upload already succeeded. The job panel reports the copy.
+  // The OneDrive copy is secondary: the VAPS Central upload already succeeded. The job panel reports the copy.
   if (target && copy && typeof window !== "undefined") window.dispatchEvent(new CustomEvent<CopyUpload>("vaps-file-copy", { detail: { jobId: target.jobId, name, purpose: target.purpose, copy } }));
   return { id, name, size, type };
 }

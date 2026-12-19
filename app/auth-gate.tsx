@@ -65,7 +65,7 @@ export function AuthGate({ children }: { children: (session: SessionProps) => Re
 
 function LoginLayout({ children }: { children: ReactNode }) {
   return <main className="login-page">
-    <section className="login-visual" aria-label="VAPS PVT Lab & Sampling introduction">
+    <section className="login-visual" aria-label="VAPS Central introduction">
       <div className="login-brand"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /><span>INTERNAL OPERATIONS</span></div>
       <div className="login-visual-copy"><span className="eyebrow">PETROLEUM LABORATORY SERVICES</span><h1>Technical workflows.<br />Clear responsibility.</h1><p>A focused workspace for managing PVT laboratory jobs, sampling records, and operational accountability.</p></div>
       <div className="login-security"><span className="status-dot" /><div><strong>VAPS employees only</strong><small>Sign in with your work email or employee ID and your password. Access is by invitation from your administrator.</small></div></div>
@@ -95,8 +95,8 @@ function LoginScreen({ message, onSignedIn }: { message?: string; onSignedIn: (n
     <form className="login-card" onSubmit={submit}>
       <div className="login-mobile-logo"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /></div>
       <span className="eyebrow">EMPLOYEE ACCESS</span>
-      <h2>VAPS PVT Lab & Sampling</h2>
-      <p>Internal Laboratory Workflow Management</p>
+      <h2>VAPS Central</h2>
+      <p>Workflow · PVT Lab & Sampling</p>
       {message && !error && <p className="login-info" role="status">{message}</p>}
       <div className="login-fields">
         <label><span>Work email or employee ID</span><input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={form.username} onChange={(e) => { setForm({ ...form, username: e.target.value }); setError(""); }} /></label>

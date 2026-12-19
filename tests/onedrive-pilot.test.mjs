@@ -96,7 +96,7 @@ const allReplies = [];
 
 test('before connecting: the job saves in Workflow VAPS; the panel says OneDrive is not connected', async () => {
   const r = await save(sampleJob); allReplies.push(r);
-  assert.equal(r.data.copy.status, 'error'); assert.match(r.data.copy.message, /not connected.*saved in Workflow VAPS/s);
+  assert.equal(r.data.copy.status, 'error'); assert.match(r.data.copy.message, /not connected.*saved in VAPS Central/s);
   const st = await jobCopy();
   assert.deepEqual([st.configured, st.connected, st.canManage], [true, false, false]);
   assert.equal(folders().length, 0);

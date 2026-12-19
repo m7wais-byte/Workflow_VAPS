@@ -106,7 +106,7 @@ export function clientMilestones(before: JobRecord | undefined, after: JobRecord
 /* ---------- Messages ---------- */
 
 const button = (href: string, label: string) => `<p><a href="${escape(href)}" style="display:inline-block;background:#0f5c7a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">${escape(label)}</a></p>`;
-const foot = `<p style="color:#6b818c;font-size:12px">Sent by the VAPS PVT Lab &amp; Sampling workspace. Please do not share this email outside VAPS.</p>`;
+const foot = `<p style="color:#6b818c;font-size:12px">Sent by VAPS Central (Workflow). Please do not share this email outside VAPS.</p>`;
 const reference = (ref?: string) => (ref ? `<p style="color:#6b818c;font-size:12px">Reference: ${escape(ref)}</p>` : "");
 
 export function staffMail(input: { to: string; name: string; job: JobRecord; item: WorkItem; event: StaffEvent; link: string; ref?: string }): Mail {
@@ -114,11 +114,11 @@ export function staffMail(input: { to: string; name: string; job: JobRecord; ite
   const heading = input.event === "review" ? "Awaiting your review" : input.event === "returned" ? "Returned to you for correction" : "Assigned to you";
   const detail = [item.test && `Test: ${item.test}`, item.sample && `Sample: ${item.sample}`, item.due && `Due: ${omanDate(item.due + "T12:00:00Z")}`].filter(Boolean) as string[];
   const subject = `[${job.jobNumber || job.id}] ${heading}: ${item.action}`;
-  const text = [`Hello ${input.name},`, "", `${heading} in the VAPS workspace:`, "", `Job ID: ${job.jobNumber || job.id}`, `Client: ${job.clientName || "—"}`, `Action: ${item.action}`, `Your role: ${item.role || item.area}`, ...detail, "", `Open the job: ${input.link}`, "", "Sign in with your work email or employee ID.", ...(input.ref ? ["", `Reference: ${input.ref}`] : [])].join("\n");
-  const html = `<p>Hello ${escape(input.name)},</p><p><strong>${escape(heading)}</strong> in the VAPS workspace:</p>`
+  const text = [`Hello ${input.name},`, "", `${heading} in VAPS Central:`, "", `Job ID: ${job.jobNumber || job.id}`, `Client: ${job.clientName || "—"}`, `Action: ${item.action}`, `Your role: ${item.role || item.area}`, ...detail, "", `Open the job: ${input.link}`, "", "Sign in with your work email or employee ID.", ...(input.ref ? ["", `Reference: ${input.ref}`] : [])].join("\n");
+  const html = `<p>Hello ${escape(input.name)},</p><p><strong>${escape(heading)}</strong> in VAPS Central:</p>`
     + `<table cellpadding="4" style="border-collapse:collapse"><tr><td>Job ID</td><td><strong>${escape(job.jobNumber || job.id)}</strong></td></tr><tr><td>Client</td><td>${escape(job.clientName || "—")}</td></tr><tr><td>Action</td><td><strong>${escape(item.action)}</strong></td></tr><tr><td>Your role</td><td>${escape(item.role || item.area)}</td></tr>`
     + detail.map((d) => { const [k, ...v] = d.split(": "); return `<tr><td>${escape(k)}</td><td>${escape(v.join(": "))}</td></tr>`; }).join("") + `</table>`
-    + button(input.link, "Open the job in Workflow VAPS") + `<p>Sign in with your work email or employee ID.</p>` + foot + reference(input.ref);
+    + button(input.link, "Open the job in VAPS Central") + `<p>Sign in with your work email or employee ID.</p>` + foot + reference(input.ref);
   return { to: input.to, subject, text, html };
 }
 

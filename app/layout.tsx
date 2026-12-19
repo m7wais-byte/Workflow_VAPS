@@ -13,11 +13,11 @@ export async function generateMetadata(): Promise<Metadata> {
   const image = `${protocol}://${host}/og.png`;
   const description = "Manage PVT laboratory work, field sampling, job scope, and sampling reports in one workspace.";
   return {
-    title: "VAPS | PVT Lab & Sampling",
+    title: "VAPS Central | Workflow",
     description,
     icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
-    openGraph: { title: "VAPS | PVT Lab & Sampling", description, type: "website", images: [{ url: image, width: 1536, height: 1024 }] },
-    twitter: { card: "summary_large_image", title: "VAPS | PVT Lab & Sampling", description, images: [image] },
+    openGraph: { title: "VAPS Central | Workflow", description, type: "website", images: [{ url: image, width: 1536, height: 1024 }] },
+    twitter: { card: "summary_large_image", title: "VAPS Central | Workflow", description, images: [image] },
   };
 }
 
