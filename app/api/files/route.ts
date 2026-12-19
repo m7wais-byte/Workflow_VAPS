@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /**
  * Uploads one file (multipart field "file"); returns its reference for the job record. With "jobId" and "purpose"
  * (app/file-routing.ts) it is also copied to that job's Sampling or Lab folder in OneDrive (OneDrive pilot);
- * the reply's `copy` says whether that worked. The Workflow VAPS copy (R2) is stored either way.
+ * the reply's `copy` says whether that worked. The VAPS Central copy (R2) is stored either way.
  */
 export function POST(request: Request) {
   return signedIn(apiEnv(), request, async ({ db, env, ctx, actor, who }) => {

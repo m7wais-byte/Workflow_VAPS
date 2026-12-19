@@ -1,16 +1,16 @@
 /**
- * Temporary OneDrive for Business pilot. Workflow VAPS (D1 + R2) stays the system of record; OneDrive holds a copy.
+ * Temporary OneDrive for Business pilot. VAPS Central (D1 + R2) stays the system of record; OneDrive holds a copy.
  *
  *  - Parent folder: the OneDrive folder link in ONEDRIVE_PARENT_URL (private server configuration, never in the repo).
  *  - A job's first successful save creates <parent>/<Job ID>/Sampling and <parent>/<Job ID>/Lab. Existing folders are
  *    reused (a retry, a second save, or bookkeeping lost).
  *  - Job files go to Sampling or Lab by purpose (app/file-routing.ts, shared with the SharePoint pilot). A name clash
  *    keeps both files: the new copy gets a numbered name, which is recorded and shown in the job.
- *  - OneDrive unavailable: the Workflow VAPS save/upload still succeeds; the failure is recorded, shown in the job, and
+ *  - OneDrive unavailable: the VAPS Central save/upload still succeeds; the failure is recorded, shown in the job, and
  *    retried on the next save or by MA001.
  *
  * Authorization: delegated (Files.ReadWrite), with the VAPS Microsoft account that owns the parent folder, through the
- * device sign-in flow (microsoft.com/devicelogin). MA001 starts it in Workflow VAPS; the account holder signs in and
+ * device sign-in flow (microsoft.com/devicelogin). MA001 starts it in VAPS Central; the account holder signs in and
  * approves. The app registration is a public client, so there is no client secret. The refresh token is stored in D1
  * encrypted with ONEDRIVE_TOKEN_KEY (AES-GCM); access tokens live only in memory. Nothing here is sent to the browser
  * except statuses, the connected account's name and the one-time sign-in code shown to MA001.
@@ -35,7 +35,7 @@ const SCOPE = "offline_access User.Read Files.ReadWrite";
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /**
- * Null when the pilot is not configured: Workflow VAPS then works exactly as before. All five settings are required.
+ * Null when the pilot is not configured: VAPS Central then works exactly as before. All five settings are required.
  * The tenant must be the VAPS directory (ID or domain): the app registration is single-tenant, so "common",
  * "organizations" and "consumers" are refused. The account is required so that only the VAPS account can connect.
  */
@@ -49,7 +49,7 @@ export function oneDriveConfig(env: Record<string, unknown>): OneDriveConfig | n
 }
 
 class GraphError extends Error { constructor(readonly status: number, message: string) { super(message); } }
-const NOT_CONNECTED = "OneDrive is not connected. MA001 must connect the VAPS Microsoft account in Workflow VAPS.";
+const NOT_CONNECTED = "OneDrive is not connected. MA001 must connect the VAPS Microsoft account in VAPS Central.";
 /** Messages shown to employees never include tokens, codes, IDs, the folder link or Graph response bodies. */
 const safeMessage = (e: unknown) => e instanceof GraphError
   ? (e.status === 412 ? NOT_CONNECTED : e.status === 401 || e.status === 403 ? "OneDrive refused access (the connected account cannot write to the pilot folder, or its sign-in has expired)." : e.status === 404 ? "The OneDrive pilot folder was not found. It must be a folder in the connected account's own OneDrive (check the folder link in the server settings)." : `OneDrive returned an error (${e.status}).`)
@@ -267,7 +267,7 @@ async function scopeBytes(db: D1Database, jobId: string, fileId: string): Promis
 const safeName = (n: string) => n.replace(/["*:<>?/\\|#%]/g, "_").replace(/^[.\s~$]+/, "_");
 export type FileStatus = SyncStatus & { name?: string; renamed?: boolean; savedInVaps?: boolean };
 
-const REPLACED = "This version is no longer in Workflow VAPS (it was replaced), so it was not copied.";
+const REPLACED = "This version is no longer in VAPS Central (it was replaced), so it was not copied.";
 /** A copy that started but never finished (the Worker stopped mid-copy) is picked up again after this long. */
 export const STALE_COPY_MS = 2 * 60_000;
 /** The upload may have reached OneDrive (no answer, timeout, 5xx): the next attempt checks the folder before uploading. */
@@ -347,7 +347,7 @@ export async function syncJob(env: Record<string, unknown>, db: D1Database, buck
     const message = safeMessage(e);
     await saveJobRow(db, job.id, { status: "error", last_error: message }, at).catch(() => {});
     await audit(db, { ...who, action: "onedrive.failed", target: job.id, detail: { step: "folders", message } }, at).catch(() => {});
-    return { status: "error", message: message + " The job was saved in Workflow VAPS; OneDrive will be retried on the next save." };
+    return { status: "error", message: message + " The job was saved in VAPS Central; OneDrive will be retried on the next save." };
   }
   try {
     const staleBefore = new Date(Date.now() - STALE_COPY_MS).toISOString();
@@ -357,9 +357,9 @@ export async function syncJob(env: Record<string, unknown>, db: D1Database, buck
       if (Date.now() - started > budgetMs) { left++; continue; }
       if ((await mirrorFile(env, db, bucket, f.file_id, who, at)).status === "error") failed++;
     }
-    if (failed) return { status: "error", message: `${failed} file${failed === 1 ? "" : "s"} could not be copied to OneDrive. The originals are saved in Workflow VAPS.` };
+    if (failed) return { status: "error", message: `${failed} file${failed === 1 ? "" : "s"} could not be copied to OneDrive. The originals are saved in VAPS Central.` };
     return left ? { status: "queued", message: `${left} file${left === 1 ? "" : "s"} will be copied to OneDrive on the next save or Retry.` } : { status: "ok" };
-  } catch (e) { return { status: "error", message: safeMessage(e) + " The originals are saved in Workflow VAPS." }; }
+  } catch (e) { return { status: "error", message: safeMessage(e) + " The originals are saved in VAPS Central." }; }
 }
 
 /** What the job page shows. The folder link is shown only to people who can open the job; OneDrive's own sharing decides who can open it. */

@@ -22,7 +22,7 @@ export function filesBucket(env: Record<string, unknown>): R2Bucket {
 /**
  * Cloud copy pilot (OneDrive): an upload made for a job names the job and the file's purpose (app/file-routing.ts), which
  * decides its folder (Sampling or Lab). The employee must be able to open that job; this is checked before anything
- * is stored. No job given: stored in Workflow VAPS only, as before.
+ * is stored. No job given: stored in VAPS Central only, as before.
  */
 export async function uploadTarget(db: D1Database, ctx: Context, actor: Actor, form: FormData): Promise<{ jobId: string; purpose: FilePurpose } | null> {
   const jobId = form.get("jobId"), purpose = form.get("purpose");

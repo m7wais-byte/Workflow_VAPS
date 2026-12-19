@@ -1,7 +1,7 @@
 'use client';
 /**
  * OneDrive pilot: the job's OneDrive copy, shown on every job section (Sites edition only, when configured).
- * Workflow VAPS keeps the original of every file; OneDrive holds a copy in <Job ID>/Sampling or <Job ID>/Lab.
+ * VAPS Central keeps the original of every file; OneDrive holds a copy in <Job ID>/Sampling or <Job ID>/Lab.
  * Failures say whether the original is saved here; MA001 can retry and connect the VAPS Microsoft account.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,23 +22,23 @@ export function uploadNotice(u: CopyUpload): { tone: 'ok' | 'warn' | 'risk'; tex
   const s = u.copy;
   if (s.status === 'off') return null;
   const folder = sectionFolder[filePurposes[u.purpose].section];
-  if (s.status === 'error') return { tone: 'risk', text: `${u.name} is saved in Workflow VAPS. The OneDrive copy failed: ${s.message || 'OneDrive could not be reached.'} ${RETRY_HINT}` };
-  if (s.status === 'queued') return { tone: 'ok', text: `${u.name} is saved in Workflow VAPS. The copy to OneDrive (${folder}) is still in progress; this panel shows when it is done.` };
-  if (s.renamed) return { tone: 'warn', text: `${u.name} is saved in Workflow VAPS and copied to OneDrive (${folder}) as “${s.name}”, because a file with the same name is already in that folder. Both files are kept.` };
-  return { tone: 'ok', text: `${u.name} is saved in Workflow VAPS and copied to OneDrive (${folder}).` };
+  if (s.status === 'error') return { tone: 'risk', text: `${u.name} is saved in VAPS Central. The OneDrive copy failed: ${s.message || 'OneDrive could not be reached.'} ${RETRY_HINT}` };
+  if (s.status === 'queued') return { tone: 'ok', text: `${u.name} is saved in VAPS Central. The copy to OneDrive (${folder}) is still in progress; this panel shows when it is done.` };
+  if (s.renamed) return { tone: 'warn', text: `${u.name} is saved in VAPS Central and copied to OneDrive (${folder}) as “${s.name}”, because a file with the same name is already in that folder. Both files are kept.` };
+  return { tone: 'ok', text: `${u.name} is saved in VAPS Central and copied to OneDrive (${folder}).` };
 }
 
 function fileNote(f: FileRow): string {
   if (f.status === 'ok') return f.renamed ? `Saved in OneDrive as “${f.copyName}”: a file with this name was already in the folder. Both are kept.` : 'Copied.';
-  if (f.status === 'replaced') return 'Not copied: this version was replaced in Workflow VAPS before it reached OneDrive.';
-  if (f.status === 'copying') return 'Original saved in Workflow VAPS. Copying to OneDrive now.';
-  if (f.status === 'uncertain') return `Original saved in Workflow VAPS. ${f.error || 'OneDrive did not confirm the copy.'}`;
-  return f.status === 'pending' ? 'Original saved in Workflow VAPS. Waiting to be copied.' : `Original saved in Workflow VAPS. OneDrive copy failed: ${f.error || 'unknown error'}`;
+  if (f.status === 'replaced') return 'Not copied: this version was replaced in VAPS Central before it reached OneDrive.';
+  if (f.status === 'copying') return 'Original saved in VAPS Central. Copying to OneDrive now.';
+  if (f.status === 'uncertain') return `Original saved in VAPS Central. ${f.error || 'OneDrive did not confirm the copy.'}`;
+  return f.status === 'pending' ? 'Original saved in VAPS Central. Waiting to be copied.' : `Original saved in VAPS Central. OneDrive copy failed: ${f.error || 'unknown error'}`;
 }
 const pill = (s: string) => s === 'ok' ? 'flow-closed' : s === 'error' ? 'overdue' : 'flow-pending';
 const label = (s: string) => ({ ok: 'Copied', error: 'Failed', pending: 'Pending', copying: 'Copying', uncertain: 'Checking', replaced: 'Replaced' })[s] || s;
 
-/** MA001: connect the VAPS Microsoft account with Microsoft's device sign-in (no password or token passes through Workflow VAPS). */
+/** MA001: connect the VAPS Microsoft account with Microsoft's device sign-in (no password or token passes through VAPS Central). */
 function Connect({ onConnected }: { onConnected: () => void }) {
   const [c, setC] = useState<Connection | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -54,7 +54,7 @@ function Connect({ onConnected }: { onConnected: () => void }) {
       <li>Enter the code <strong className="od-code">{c.signIn.code}</strong> (valid until {ukDateTime(c.signIn.expiresAt)}).</li>
       <li>Sign in with the <strong>VAPS Microsoft account</strong> that owns the pilot folder, and approve <em>Workflow VAPS OneDrive Pilot</em>.</li>
       <li>Return here: this page notices the approval within a few seconds.</li>
-    </ol> : <p>{c?.status === 'expired' ? 'The Microsoft sign-in expired or was revoked.' : 'OneDrive is not connected.'} New files are saved in Workflow VAPS and copied when OneDrive is connected.</p>}
+    </ol> : <p>{c?.status === 'expired' ? 'The Microsoft sign-in expired or was revoked.' : 'OneDrive is not connected.'} New files are saved in VAPS Central and copied when OneDrive is connected.</p>}
     <button type="button" className="primary-button" disabled={busy} onClick={() => void act('connect')}><LogIn size={15} aria-hidden /> {c?.status === 'pending' ? 'Get a new code' : 'Connect OneDrive'}</button>
   </div>;
 }
@@ -85,7 +85,7 @@ export function OneDrivePanel({ jobId, revision }: { jobId: string; /** Changes 
   const failed = status.files.filter((f) => f.status === 'error').length + (status.job?.status === 'error' ? 1 : 0);
   const pending = status.files.filter((f) => f.status === 'pending' || f.status === 'copying' || f.status === 'uncertain').length;
   const state = !status.connected ? 'off' : !status.job ? 'pending' : failed ? 'error' : pending ? 'pending' : 'ok';
-  const summary = state === 'off' ? 'Not connected · originals saved in Workflow VAPS' : state === 'ok' ? `Synced · ${status.files.filter((f) => f.status === 'ok').length} file${status.files.length === 1 ? '' : 's'}` : state === 'error' ? `${failed} problem${failed === 1 ? '' : 's'} · originals saved in Workflow VAPS` : !status.job ? 'Folders not created yet' : `${pending} waiting`;
+  const summary = state === 'off' ? 'Not connected · originals saved in VAPS Central' : state === 'ok' ? `Synced · ${status.files.filter((f) => f.status === 'ok').length} file${status.files.length === 1 ? '' : 's'}` : state === 'error' ? `${failed} problem${failed === 1 ? '' : 's'} · originals saved in VAPS Central` : !status.job ? 'Folders not created yet' : `${pending} waiting`;
   const retry = async () => {
     setBusy(true);
     try { setStatus(await api<Status>('/api/admin/onedrive', { method: 'POST', json: { action: 'retry', jobId } })); setNotice(null); setError(''); }
@@ -97,12 +97,12 @@ export function OneDrivePanel({ jobId, revision }: { jobId: string; /** Changes 
     <summary><span className="sp-title">{state === 'error' || state === 'off' ? <CloudOff size={16} aria-hidden /> : <UploadCloud size={16} aria-hidden />} OneDrive copy</span><span className={'status-pill ' + (state === 'off' ? 'overdue' : pill(state))}>{state === 'ok' ? 'Synced' : state === 'error' ? 'Needs retry' : state === 'off' ? 'Not connected' : 'Pending'}</span><small>{summary}</small></summary>
     {notice && <p className={'sp-notice sp-' + notice.tone} role="status">{notice.text}</p>}
     {error && <p className="ops-error" role="alert">{error}</p>}
-    {!status.connected && (status.canManage ? <Connect onConnected={() => { setTick((t) => t + 1); void retry(); }} /> : <p className="sp-notice sp-warn">OneDrive is not connected. Files are saved in Workflow VAPS; MA001 (Administrator) must connect OneDrive before copies are made.</p>)}
+    {!status.connected && (status.canManage ? <Connect onConnected={() => { setTick((t) => t + 1); void retry(); }} /> : <p className="sp-notice sp-warn">OneDrive is not connected. Files are saved in VAPS Central; MA001 (Administrator) must connect OneDrive before copies are made.</p>)}
     <div className="sp-head">
-      <p>Workflow VAPS keeps the original of every file. OneDrive holds a copy in <strong>{jobId}/Sampling</strong> or <strong>{jobId}/Lab</strong>{status.job?.folderUrl && <> · <a href={status.job.folderUrl} target="_blank" rel="noreferrer">Open folder (pilot testers only)</a></>}.</p>
+      <p>VAPS Central keeps the original of every file. OneDrive holds a copy in <strong>{jobId}/Sampling</strong> or <strong>{jobId}/Lab</strong>{status.job?.folderUrl && <> · <a href={status.job.folderUrl} target="_blank" rel="noreferrer">Open folder (pilot testers only)</a></>}.</p>
       {status.canManage && status.connected && state !== 'ok' && <button type="button" className="outline-button" disabled={busy} onClick={retry}><RefreshCw size={15} aria-hidden /> {busy ? 'Retrying…' : 'Retry OneDrive copy'}</button>}
     </div>
-    {status.job?.status === 'error' && <p className="sp-notice sp-risk">Job folders: {status.job.error} The job itself is saved in Workflow VAPS.{status.canManage ? '' : ' ' + RETRY_HINT}</p>}
+    {status.job?.status === 'error' && <p className="sp-notice sp-risk">Job folders: {status.job.error} The job itself is saved in VAPS Central.{status.canManage ? '' : ' ' + RETRY_HINT}</p>}
     {status.files.length ? <div className="client-table-wrap"><table className="client-table sp-table"><thead><tr><th>File</th><th>Type</th><th>Folder</th><th>OneDrive</th><th>Details</th></tr></thead><tbody>
       {status.files.map((f) => <tr key={f.id}><th scope="row">{f.name}<small>{ukDateTime(f.updatedAt)}</small></th><td>{filePurposes[f.purpose]?.label || f.purpose}</td><td>{f.folder}</td><td><span className={'status-pill ' + pill(f.status)}>{label(f.status)}</span></td><td>{fileNote(f)}{f.status === 'error' && !status.canManage ? ' ' + RETRY_HINT : ''}</td></tr>)}
     </tbody></table></div> : <p className="rv-hint">No files for this job yet.</p>}
