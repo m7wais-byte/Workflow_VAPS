@@ -4001,6 +4001,9 @@ button.wb-cell { cursor:pointer; } button.wb-cell:hover { background:rgba(11,136
 .login-forgot { color:var(--teal-dark); text-decoration:underline; text-underline-offset:2px; text-align:center; }
 .login-links { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 18px; margin-top:14px; }
 .login-links .text-button { color:var(--teal-dark); }
+.turnstile-box { margin:14px 0 2px; }
+.turnstile-box > div:first-child:empty { display:none; }
+.turnstile-box .login-error { margin-top:8px; }
 .field-hint { display:block; margin-top:6px; color:#6b818c; font-size:.8125rem; }
 .password-change { max-width:420px; }
 .password-change .login-fields { margin-top:18px; }

@@ -4,6 +4,7 @@ import { assertSameOrigin, authConfig, clientAddress, handle, isLocalRequest, re
 import { audit, requestPasswordCode, RESET_CODE_MINUTES, RESET_CODE_SENT } from "../../../../server/auth";
 import { isUncertain, mailerFrom, passwordCodeMail, recipientAllowed } from "../../../../server/mail";
 import { background } from "../../../../server/background";
+import { verifyTurnstile } from "../../../../server/turnstile";
 import { context, employeeActive, loadRecords } from "../../../../server/workspace";
 export const dynamic = "force-dynamic";
 /**
@@ -13,12 +14,14 @@ export const dynamic = "force-dynamic";
  * the reply, so the reply also takes the same time either way. In test mail mode the code is returned for the screen,
  * but only to a request made on this computer (localhost): unlike an invitation link, it goes to anyone who asks, so a
  * deployed site or another machine on the network never receives it, even if test mode were switched on by mistake.
+ * With Turnstile on, the security-check token is verified first (server/turnstile.ts), before any lookup or limit.
  */
 export function POST(request: Request) {
   return handle(async () => {
     const env = apiEnv(), db = database(env), config = authConfig(env);
     assertSameOrigin(request, config);
-    const body = await readJson<{ identifier?: unknown }>(request, 2000);
+    const body = await readJson<{ identifier?: unknown; turnstileToken?: unknown }>(request, 6000);
+    await verifyTurnstile(env, request, body.turnstileToken, "password-code");
     const ctx = context((await loadRecords(db)).values);
     const mailer = mailerFrom(env);
     const issued = await requestPasswordCode(db, { identifier: body.identifier, address: clientAddress(request) }, async (id) => employeeActive(ctx, id), { mode: mailer?.mode ?? null, allowed: (to) => recipientAllowed(env, to) });
