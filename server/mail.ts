@@ -144,7 +144,7 @@ export function invitationMail(input: { to: string; name: string; employeeId: st
   const text = [
     `Hello ${input.name},`,
     "",
-    "You have been invited to VAPS Central (Workflow: PVT Lab & Sampling).",
+    "You have been invited to the VAPS PVT Lab & Sampling workspace.",
     "Open this link to set your password and activate your account:",
     input.link,
     "",
@@ -158,7 +158,7 @@ export function invitationMail(input: { to: string; name: string; employeeId: st
     + `<p>The link works once and expires on ${escape(expires)}.</p>`
     + `<p>After that, sign in at <a href="${escape(input.dashboard)}">${escape(input.dashboard)}</a> with this email address or your employee ID (<strong>${escape(input.employeeId)}</strong>) and your password.</p>`
     + `<p style="color:#6b818c">If you were not expecting this invitation, ignore this email. Nobody at VAPS will ask you for your password.</p>`;
-  return { to: input.to, subject: "Your VAPS Central account", text, html };
+  return { to: input.to, subject: "Your VAPS PVT Lab & Sampling account", text, html };
 }
 
 /** "2026-12-07 09:30 UTC" */
@@ -167,7 +167,7 @@ const utcTime = (iso: string) => new Date(iso).toISOString().slice(0, 16).replac
 /** The self-service password code. Sent directly to the account's sign-in email; the code is never stored or logged. */
 export function passwordCodeMail(input: { to: string; code: string; minutes: number }): Mail {
   const text = [
-    "Your VAPS Central password code is:",
+    "Your Workflow VAPS password code is:",
     "",
     input.code,
     "",
@@ -175,16 +175,16 @@ export function passwordCodeMail(input: { to: string; code: string; minutes: num
     "",
     "If you did not ask for this, ignore this email; your password has not changed. Nobody at VAPS will ask you for this code.",
   ].join("\n");
-  const html = `<p>Your VAPS Central password code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px">${escape(input.code)}</p>`
+  const html = `<p>Your Workflow VAPS password code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px">${escape(input.code)}</p>`
     + `<p>It expires in ${input.minutes} minutes and works once. Enter it on the sign-in page to choose your password.</p>`
     + `<p style="color:#6b818c">If you did not ask for this, ignore this email; your password has not changed. Nobody at VAPS will ask you for this code.</p>`;
-  return { to: input.to, subject: "VAPS Central: your password code", text, html };
+  return { to: input.to, subject: "Workflow VAPS: your password code", text, html };
 }
 
 /** Notice after a password was set with a code, so the owner of the mailbox learns of a change they did not make. */
 export function passwordChangedMail(input: { to: string; at: string }): Mail {
   const when = utcTime(input.at);
-  const text = [`Your VAPS Central password was changed at ${when}.`, "", "If this wasn't you, contact your administrator."].join("\n");
-  const html = `<p>Your VAPS Central password was changed at ${escape(when)}.</p><p>If this wasn't you, contact your administrator.</p>`;
-  return { to: input.to, subject: "VAPS Central: your password was changed", text, html };
+  const text = [`Your Workflow VAPS password was changed at ${when}.`, "", "If this wasn't you, contact your administrator."].join("\n");
+  const html = `<p>Your Workflow VAPS password was changed at ${escape(when)}.</p><p>If this wasn't you, contact your administrator.</p>`;
+  return { to: input.to, subject: "Workflow VAPS: your password was changed", text, html };
 }

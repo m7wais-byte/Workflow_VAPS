@@ -64,7 +64,7 @@ test('request: unknown and known identifiers get the same reply; the code goes o
     for (const identifier of ['salim', 'nobody.here', 'nobody@vaps.example.test', '', 'SALIM@vaps.example.test']) replies.push(await askCode(identifier, address));
     for (const r of replies) assert.deepEqual([r.status, r.data, r.setCookie], [202, { sent: true, message: NEUTRAL }, ''], 'identical replies, no code on screen with a real provider');
     await api.settleBackground();
-    assert.deepEqual(resend.sent.map((m) => [m.to, m.subject]), [['salim@vaps.example.test', 'VAPS Central: your password code'], ['salim@vaps.example.test', 'VAPS Central: your password code']]);
+    assert.deepEqual(resend.sent.map((m) => [m.to, m.subject]), [['salim@vaps.example.test', 'Workflow VAPS: your password code'], ['salim@vaps.example.test', 'Workflow VAPS: your password code']]);
     const mail = resend.sent.at(-1), code = /\b(\d{6})\b/.exec(mail.text)[1];
     assert.ok(mail.html.includes(code), 'the HTML body (what Graph sends) carries the code too');
     assert.match(mail.text, /expires in 15 minutes and works once/); assert.match(mail.text, /If you did not ask for this, ignore this email; your password has not changed\./);
@@ -128,7 +128,7 @@ test('reset: the code sets the password once, signs in, ends old sessions, clear
   assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE instr(detail || record_id || actor_id, ?) > 0").bind(code).first()).n, 0);
   await api.settleBackground();
   const notice = outboxTo('mohsin@vaps.example.test').at(-1);
-  assert.equal(notice.subject, 'VAPS Central: your password was changed');
+  assert.equal(notice.subject, 'Workflow VAPS: your password was changed');
   assert.match(notice.text, /changed at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\.[\s\S]*If this wasn't you, contact your administrator\./);
   assert.ok(!notice.text.includes(code));
 });
