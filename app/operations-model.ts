@@ -857,6 +857,8 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
  if(['scope','request-addition','add-validation','workbook-return','test-reopen','correction-open'].includes(command.type)||(command.type==='lab-scope'&&command.action==='release')){
   const r=latest(o.finalReports);if(r?.status==='Awaiting Approval'){r.status='Changes Requested';r.comments=reportNote||'Scope or workbook state changed. Review a new revision.';}
   if(r?.status==='Approved')o.finalReports.push({...r,version:o.finalReports.length+1,status:'Changes Requested',file:undefined,approvedAt:undefined,approvedBy:undefined,issuedAt:undefined,issuedBy:undefined,issueNote:undefined,comments:reportNote||'Additional work or workbook correction requires a new report revision.'});
+  // A revision already being prepared carries the correction too, so the report preparer sees why.
+  else if(reportNote&&r&&(r.status==='Changes Requested'||r.status==='Draft'))r.comments=[r.comments,reportNote].filter(Boolean).join(' · ');
  }
  o.revision++;o.history.push({at:now,by:actor.id,action:command.type,reason});next.lastUpdatedById=actor.id;next.lastUpdatedAt=now;
  // Recording the client's approval or discharging cylinders happens after the job is finished and never changes its status.

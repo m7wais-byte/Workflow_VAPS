@@ -104,6 +104,8 @@ test('the team lead reopens an approved test with a reason before the final repo
  assert.equal(briefingState(j).label,'Reopened · test returned');
  assert.match(operationsFor(j).history.at(-1).reason,/^Reopened by the team lead · .* · Recheck the saturation pressure readings\./);
  assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Only a test you have approved/);
+ const {workItems}=await bundle('app/work-items.ts');const item=workItems([j],{id:'NASSER',employees,policy,roles:{...defaultResponsibilities,qcReviewer:'AHAD'}},'2026-10-27').actions.find(a=>a.kind==='returned');
+ assert.deepEqual({by:item.from,label:item.fromLabel,comment:item.comment},{by:'SHEREIQI',label:'Reopened by',comment:'Recheck the saturation pressure readings.'},'the engineer sees why the test came back');
  // Corrected and approved again: a new version goes through team lead and QC.
  j=reapprove(j,pvt.id);assert.equal(now().status,'Completed');assert.equal(now().files.length,v.version+1);
  j=approveFinal(j,'Final job report v2');assert.equal(operationComplete(j),true);
@@ -143,6 +145,7 @@ test('MA001 opens a Correction/Revision on an issued job: reason, changes, reope
  // A report-only correction reopens no test.
  j=step(j,{type:'correction-open',reason:'Typo in the client address.',changes:'Correct the address on the report.',testIds:[]},'MA001');
  assert.equal(operationsFor(j).corrections[1].id,'COR-2');assert.equal(act(pvt.id).status,'Completed');
+ const pending=latest(operationsFor(j).finalReports);assert.equal(pending.status,'Changes Requested');assert.match(pending.comments,/COR-2 \(Correction\/Revision\): Correct the address on the report\.$/,'a revision already open carries the correction note');
  j=step(j,{type:'correction-close',id:'COR-2',outcome:'Address corrected.'},'MA001');
  assert.ok(operationsFor(j).history.some(h=>/^COR-2 closed · Address corrected\./.test(h.reason)));
 });

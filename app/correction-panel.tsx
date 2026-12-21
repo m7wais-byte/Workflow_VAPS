@@ -34,9 +34,10 @@ export function CorrectionPanel({ job, actor, onCommand }: { job: JobRecord; act
       {c.status === 'Open' && admin && (() => {
         const waiting = c.testIds.filter((id) => o.activities.find((a) => a.id === id)?.status !== 'Completed');
         return <div className="return-form-inline">
-          {waiting.length > 0 && <p className="locked-note">{waiting.length} reopened test(s) must be QC approved again before {c.id} can be closed.</p>}
-          <label>What was corrected *<textarea value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="The corrected results and the new report revision" /></label>
-          <button type="button" className="outline-button" disabled={waiting.length > 0} onClick={() => { if (onCommand({ type: 'correction-close', id: c.id, outcome })) setOutcome(''); }}>Close {c.id}</button>
+          {waiting.length > 0 ? <p className="locked-note">{waiting.length} reopened test(s) must be QC approved again before {c.id} can be closed.</p> : <>
+            <label>What was corrected *<textarea value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="The corrected results and the new report revision" /></label>
+            <button type="button" className="outline-button" onClick={() => { if (onCommand({ type: 'correction-close', id: c.id, outcome })) setOutcome(''); }}>Close {c.id}</button>
+          </>}
         </div>;
       })()}
     </article>)}
