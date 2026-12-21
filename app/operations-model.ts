@@ -766,8 +766,9 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   if(actor.id!==administratorId)throw Error('Only the Administrator (MA001) closes a Correction/Revision.');
   const c=(o.corrections||[]).find(x=>x.id===command.id);if(!c)throw Error('This Correction/Revision no longer exists.');if(c.status!=='Open')throw Error(c.id+' is already closed.');
   requireText(command.outcome,'What was corrected');
-  const waiting=c.testIds.map(id=>o.activities.find(a=>a.id===id)).filter((a):a is ActivityRecord=>!!a&&a.status!=='Completed');
-  if(waiting.length)throw Error('Every reopened test must be QC approved again first: '+waiting.map(a=>a.title+' · Sample '+a.sampleId).join(', ')+'.');
+  const waiting=o.activities.filter(a=>a.required&&a.status!=='Completed');
+  if(waiting.length)throw Error('Every test on the job must be QC approved again first: '+waiting.map(a=>a.title+' · Sample '+a.sampleId).join(', ')+'.');
+  if(!operationComplete(job)){const r=latest(o.finalReports);throw Error('The revised final report must be approved before '+c.id+' is closed'+(r?' (version '+r.version+' is '+r.status+').':'.'));}
   Object.assign(c,{status:'Closed',closedBy:actor.id,closedAt:now,outcome:command.outcome.trim()});
   reason=c.id+' closed · '+c.outcome;break;
  }

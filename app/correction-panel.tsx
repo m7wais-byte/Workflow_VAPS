@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { administratorId } from './authorization';
-import { operationsFor, operationComplete, openCorrection, type Actor, type Command } from './operations-model';
+import { latest, operationsFor, operationComplete, openCorrection, type Actor, type Command } from './operations-model';
 import { ukDateTime } from './uk-date';
 import { teamName } from './team-name';
 import type { JobRecord } from './page';
@@ -21,7 +21,7 @@ export function CorrectionPanel({ job, actor, onCommand }: { job: JobRecord; act
   const completed = o.activities.filter((a) => a.status === 'Completed');
   const testName = (id: string) => { const a = o.activities.find((x) => x.id === id); return a ? `${a.title} · Sample ${a.sampleId} (${teamName(a.stream)}) · ${a.status === 'Completed' ? 'QC approved' : a.status}` : 'Removed test'; };
   return <section className="panel ops-panel correction-panel" id="correction">
-    <div className="panel-heading"><div><span className="eyebrow">AFTER COMPLETION</span><h2>Correction/Revision</h2><p>Opened by the Administrator (MA001) on a completed job or after the final report is issued. Before that, the team lead reopens a test from Lab work.</p></div>{open && <span className="status-pill st-in-progress">{open.id} open</span>}</div>
+    <div className="panel-heading"><div><span className="eyebrow">AFTER COMPLETION</span><h2>Correction/Revision</h2><p>Opened by the Administrator (MA001) on a completed job or after the final report is issued. Before that, the team lead reopens a test from Lab work. It is closed once the corrected tests and the revised final report are approved.</p></div>{open && <span className="status-pill st-in-progress">{open.id} open</span>}</div>
     {list.map((c) => <article key={c.id} className="ops-history correction-record">
       <h3>{c.id} · {c.status === 'Open' ? 'Open' : 'Closed'}</h3>
       <dl className="ops-facts">
@@ -32,9 +32,11 @@ export function CorrectionPanel({ job, actor, onCommand }: { job: JobRecord; act
         {c.status === 'Closed' && <div><dt>Closed</dt><dd>{name(c.closedBy)} · {ukDateTime(c.closedAt!)} · {c.outcome}</dd></div>}
       </dl>
       {c.status === 'Open' && admin && (() => {
-        const waiting = c.testIds.filter((id) => o.activities.find((a) => a.id === id)?.status !== 'Completed');
+        const waiting = o.activities.filter((a) => a.required && a.status !== 'Completed').length, report = latest(o.finalReports);
+        const blocked = waiting ? `${waiting} test(s) on this job must be QC approved again before ${c.id} can be closed.`
+          : !operationComplete(job) ? `The revised final report${report ? ` (version ${report.version}, ${report.status})` : ''} must be approved before ${c.id} can be closed.` : '';
         return <div className="return-form-inline">
-          {waiting.length > 0 ? <p className="locked-note">{waiting.length} reopened test(s) must be QC approved again before {c.id} can be closed.</p> : <>
+          {blocked ? <p className="locked-note">{blocked}</p> : <>
             <label>What was corrected *<textarea value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="The corrected results and the new report revision" /></label>
             <button type="button" className="outline-button" onClick={() => { if (onCommand({ type: 'correction-close', id: c.id, outcome })) setOutcome(''); }}>Close {c.id}</button>
           </>}

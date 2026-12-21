@@ -444,5 +444,8 @@ The Sites edition signs each employee in with an individual username and passwor
   - Reopened tests go back to their engineers as above. The final report gets a new revision, noted with the correction number (COR-1, COR-2…), and the issued version stays in the record.
   - One correction is open at a time. While it is open the team lead may also reopen tests.
   - The job badge shows *Correction open · COR-n*.
-  - MA001 closes it, with what was corrected, once every reopened test is QC approved again. My work shows MA001 the waiting state, then *Close COR-n*.
+  - MA001 closes it, with what was corrected, once the job is approved again: every test QC approved (including any the team lead reopened meanwhile) and the revised final report approved. Issuing the revision to the client then follows the usual issue step.
+  - My work shows MA001 what the correction is waiting on (tests, then the report revision), then *Close COR-n*.
+  - Third-party tests reopen the same way: the internal coordinator records the corrected results from the provider and submits them for review.
+  - The job progress calls the revision "revision for a correction" instead of "revision for additional work".
 

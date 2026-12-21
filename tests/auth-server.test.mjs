@@ -382,4 +382,25 @@ test('email sign-in: the username and the email share one failed-attempt limit',
   assert.equal((await call('login', 'POST', '/api/auth/login', { json: { username: 'yaqeen@vaps.example', password: reset.temporaryPassword } })).status, 200, 'an administrator reset clears the pause');
 });
 
+test('reopen and Correction/Revision are checked on the server: only the stream lead reopens, only MA001 opens or closes a correction', async () => {
+  const get = async (who, id) => (await call('workspace', 'GET', '/api/workspace', { cookie: await signIn(who) })).data.jobs.find((j) => j.job.id === id);
+  const run = async (who, id, commands) => { const j = await get('MA001', id); return call('operations', 'POST', `/api/jobs/${id}/operations`, { cookie: await signIn(who), params: { id }, json: { commands, revision: j.revision } }); };
+  const job3 = await get('MA001', 'OM-X-26-003');
+  const done = job3.job.operations.activities.find((a) => a.stream === 'PVT' && a.status === 'Completed' && !a.external);
+  assert.ok(done, 'demo job 3 has a completed PVT test');
+  const reopen = { type: 'test-reopen', id: done.id, reason: 'Recheck the readings against the logbook.' };
+  const byEngineer = await run('NASSER', 'OM-X-26-003', [reopen]);
+  assert.equal(byEngineer.status, 403, 'only the PVT Team Lead reopens a PVT test');
+  const open = { type: 'correction-open', reason: 'Client query on the report.', changes: 'Revise the report.', testIds: [] };
+  const bySalim = await run('SALIM', 'OM-X-26-003', [open]);
+  assert.equal(bySalim.status, 403); assert.match(bySalim.data.error, /Only the Administrator \(MA001\) opens a Correction\/Revision/);
+  const early = await run('MA001', 'OM-X-26-003', [open]);
+  assert.equal(early.status, 403); assert.match(early.data.error, /completed job or after the final report is issued/);
+  assert.equal((await run('SALIM', 'OM-X-26-003', [{ type: 'correction-close', id: 'COR-1', outcome: 'Done' }])).status, 403);
+  const byLead = await run('SHEREIQI', 'OM-X-26-003', [reopen]);
+  assert.equal(byLead.status, 200, byLead.data?.error);
+  const after = (await get('SHEREIQI', 'OM-X-26-003')).job.operations.activities.find((a) => a.id === done.id);
+  assert.equal(after.status, 'Changes Requested'); assert.equal(after.files.at(-1).reopenedBy, 'SHEREIQI');
+});
+
 test.after(async () => { await mf.dispose(); });

@@ -246,8 +246,9 @@ export function jobProgressView(job: JobRecord, opts: Options): ProgressView {
     issuedOn = approved === 'completed' ? isoDay(issuedAt) : undefined;
     const rStatus: ProgressStatus = client && pendingIssue ? 'in-progress' : approved;
     const earlier = previous.at(-1);
+    const since = earlier?.approvedAt || '', corrected = reopened && ((o.corrections || []).some((c) => c.openedAt > since) || o.activities.some((a) => (a.history || []).some((h) => (h.action === 'reopened' || h.action === 'correction') && h.at > since)));
     const rRow = row({ key: 'report', label: reopened ? 'Revised final report' : 'Final report', group: 'report', status: rStatus,
-      detail: reopened ? `Earlier report ${earlier?.issuedAt ? 'issued ' + fmt(isoDay(earlier.issuedAt)!) : 'approved ' + fmt(isoDay(earlier!.approvedAt!)!)} · revision for additional work`
+      detail: reopened ? `Earlier report ${earlier?.issuedAt ? 'issued ' + fmt(isoDay(earlier.issuedAt)!) : 'approved ' + fmt(isoDay(earlier!.approvedAt!)!)} · revision for ${corrected ? 'a correction' : 'additional work'}`
         : client ? undefined : pendingIssue ? 'Approved internally · to be issued to the client' : issuedOn ? `Issued to the client ${fmt(issuedOn)}` : undefined,
       additional: reopened || undefined,
       actual: client ? (rStatus === 'completed' ? issuedOn : undefined) : isoDay(final?.approvedAt), attention: attentionOf([prepStep, check, approve]) });

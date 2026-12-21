@@ -131,21 +131,60 @@ test('MA001 opens a Correction/Revision on an issued job: reason, changes, reope
  assert.match(r.comments,/^COR-1 \(Correction\/Revision\): Correct the units/);
  assert.equal(operationsFor(j).finalReports.filter(x=>x.issuedAt).length,1,'the issued version stays in the record');
  assert.deepEqual(briefingState(j),{label:'Correction open · COR-1',tone:'st-in-progress',line:'Correction/Revision opened by the Administrator: The client found a unit error in the PVT table.'});
+ assert.notEqual(j.status,'Completed');assert.equal(operationComplete(j),false);
  assert.throws(()=>step(j,{...open,testIds:[]},'MA001'),/COR-1 is still open/);
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'MA001'),/QC approved again first/);
  const ma=()=>workItems([j],{id:'MA001',employees,policy,roles:{...defaultResponsibilities,qcReviewer:'AHAD'}},'2026-10-27');
- assert.ok(ma().waiting.some(w=>/COR-1 · 1 reopened test/.test(w.what)));
- // While the correction is open, the team lead may also reopen another test.
- assert.doesNotThrow(()=>step(j,{type:'test-reopen',id:chem.id,reason:'Check the water analysis units as well.'},'BAHRI'));
+ assert.ok(ma().waiting.some(w=>/^COR-1 · 1 test\(s\) being corrected or approved again$/.test(w.what)));
+ // While the correction is open, the team lead may also reopen another test; the correction waits for it too.
+ j=step(j,{type:'test-reopen',id:chem.id,reason:'Check the water analysis units as well.'},'BAHRI');
  j=reapprove(j,pvt.id);
+ assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'MA001'),/QC approved again first: Others — Water Analysis/);
+ j=reapprove(j,chem.id);
+ // The corrected work is approved; the revised final report is not yet.
+ assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'MA001'),/revised final report must be approved before COR-1 is closed \(version 2 is Changes Requested\)/);
+ assert.ok(ma().waiting.some(w=>w.what==='COR-1 · final report revision v2 to be approved'));
+ assert.ok(!ma().actions.some(a=>a.button==='Close COR-1'));
+ j=approveFinal(j,'Final job report v2');
  assert.ok(ma().actions.some(a=>a.button==='Close COR-1'),'MA001 is asked to close it');
- j=step(j,{type:'correction-close',id:'COR-1',outcome:'Units corrected; revision 2 prepared.'},'MA001');
+ j=step(j,{type:'correction-close',id:'COR-1',outcome:'Units corrected; revision 2 approved.'},'MA001');
  assert.equal(operationsFor(j).corrections[0].status,'Closed');assert.equal(operationsFor(j).corrections[0].closedBy,'MA001');
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'again'},'MA001'),/already closed/);
  // A report-only correction reopens no test.
+ const approvedV=latest(operationsFor(j).finalReports).version;assert.equal(latest(operationsFor(j).finalReports).status,'Approved');
  j=step(j,{type:'correction-open',reason:'Typo in the client address.',changes:'Correct the address on the report.',testIds:[]},'MA001');
  assert.equal(operationsFor(j).corrections[1].id,'COR-2');assert.equal(act(pvt.id).status,'Completed');
- const pending=latest(operationsFor(j).finalReports);assert.equal(pending.status,'Changes Requested');assert.match(pending.comments,/COR-2 \(Correction\/Revision\): Correct the address on the report\.$/,'a revision already open carries the correction note');
+ const pending=latest(operationsFor(j).finalReports);assert.equal(pending.status,'Changes Requested');assert.equal(pending.version,approvedV+1,'the approved revision gets a new one');assert.equal(pending.comments,'COR-2 (Correction/Revision): Correct the address on the report.');
+ j=approveFinal(j,'Final job report v3');
  j=step(j,{type:'correction-close',id:'COR-2',outcome:'Address corrected.'},'MA001');
  assert.ok(operationsFor(j).history.some(h=>/^COR-2 closed · Address corrected\./.test(h.reason)));
+});
+
+test('a report revision already open for additional work also carries the correction note',()=>{
+ let j=step(finished(),{type:'report-issue'},'SALIM');
+ j=step(j,{type:'request-addition',title:'Additional viscosity',reason:'Client asked for viscosity'},'SHEREIQI');
+ assert.equal(latest(operationsFor(j).finalReports).status,'Changes Requested');
+ j=step(j,{type:'correction-open',reason:'Wrong well name on the report.',changes:'Correct the well name.',testIds:[]},'MA001');
+ const r=latest(operationsFor(j).finalReports);
+ assert.equal(r.version,2,'no extra revision');
+ assert.match(r.comments,/^Additional work or workbook correction requires a new report revision\. · COR-1 \(Correction\/Revision\): Correct the well name\.$/);
+});
+
+test('a third-party test reopened by a correction goes back through its coordinator: corrected results, team lead, QC',()=>{
+ let j=step(finished(),{type:'report-issue'},'SALIM');
+ const chem=operationsFor(j).activities.find(a=>a.stream==='Chemical');const act=()=>operationsFor(j).activities.find(a=>a.id===chem.id);
+ const ext={provider:'Intertek',notes:'',expectedReturn:'',sentOn:'2026-10-28',sentAt:'2026-10-28T08:00:00Z',sentBy:'NASSER',receivedOn:'2026-10-30',receivedAt:'2026-10-30T08:00:00Z',receivedBy:'NASSER'};
+ j={...j,operations:{...operationsFor(j),activities:operationsFor(j).activities.map(a=>a.id===chem.id?{...a,external:ext}:a)}};
+ j=step(j,{type:'correction-open',reason:'Intertek reissued the water analysis.',changes:'Record the reissued Intertek results.',testIds:[chem.id]},'MA001');
+ assert.equal(act().status,'Changes Requested');
+ assert.throws(()=>step(j,{type:'external-submit',id:chem.id,notes:''},'NASSER'),/Record the corrected results first/);
+ j=step(j,{type:'external-results',id:chem.id,receivedOn:'2026-11-05',notes:'Reissued report',file:{id:'ext-2',name:'intertek-rev1.pdf',size:10,type:'application/pdf'}},'NASSER');
+ j=step(j,{type:'external-submit',id:chem.id,notes:''},'NASSER');
+ assert.throws(()=>step(j,{type:'lead-review',id:chem.id,decision:'approve',target:'',comments:''},'BAHRI'),/I confirm that I reviewed the returned results/);
+ j=step(j,{type:'lead-review',id:chem.id,decision:'approve',target:'',comments:'',reviewed:true},'BAHRI');
+ j=step(j,{type:'qc-review',id:chem.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');
+ assert.equal(act().status,'Completed');assert.equal(act().files.at(-1).name,'intertek-rev1.pdf');
+ j=approveFinal(j,'Final job report v2');
+ j=step(j,{type:'correction-close',id:'COR-1',outcome:'Reissued Intertek results recorded.'},'MA001');
+ assert.equal(operationsFor(j).corrections[0].status,'Closed');
 });
