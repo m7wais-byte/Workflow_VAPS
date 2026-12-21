@@ -8,7 +8,7 @@
 import type { JobRecord } from './page';
 import type { Responsibilities } from './authorization';
 import { storedResponsibilities, roleHolder } from './authorization';
-import {
+import { revisionForCorrection,
   operationsFor, interimReport, dataReviewers, isDraft, latestData, latest, samplingApproved, legacyDispatch, dataReviewRequired, unplannedValidation,
   validationScopes, allWorkDone, finalReady, operationComplete, additionalWorkPending, externalStage, validationCatalogue,
   streamLead, latestLabScope, type ActivityRecord, type Stream,
@@ -178,20 +178,21 @@ function laboratorySection(job: JobRecord, roles: Responsibilities): FlowSection
 }
 
 /** Comments the model writes when it reopens a final report itself (operations-model.ts), as opposed to a reviewer's return. */
-const systemReopen = (comments?: string) => /^(Scope or workbook state changed|Additional work or workbook correction)/.test(comments || '');
+const systemReopen = (comments?: string) => /^(Scope or workbook state changed|Additional work or workbook correction|COR-\d+ \(Correction\/Revision\))/.test(comments || '');
 function reportSection(job: JobRecord, roles: Responsibilities): FlowSection {
   const o = operationsFor(job), final = latest(o.finalReports), ready = finalReady(job), complete = operationComplete(job), notes: string[] = [];
   const preparer = roles.reporting || undefined, approver = roles.finalApproval || undefined;
   const previous = o.finalReports.filter((r) => r.status === 'Approved' && r.approvedAt);
   const reopened = !complete && final?.status === 'Approved';
-  if (previous.length && !complete) notes.push(`Report v${previous.at(-1)!.version} was approved earlier and is kept. A revised report is required for the additional work.`);
+  const why = revisionForCorrection(job) ? 'correction' : 'additional work';
+  if (previous.length && !complete) notes.push(`Report v${previous.at(-1)!.version} was approved earlier and is kept. A revised report is required for the ${why}.`);
   const steps: FlowStep[] = [];
   const waitText = 'Starts when all laboratory work is QC approved and samples are received';
   steps.push({ id: 'report:prep', label: previous.length && !complete ? 'Revised final report preparation' : 'Final report preparation', team: 'Final report preparation', owner: preparer, additional: reopened || undefined,
     ...(complete || (!reopened && ['Checking', 'Awaiting Approval'].includes(final?.status || '')) ? { state: 'completed', detail: 'Submitted for approval', at: final?.submittedAt }
       // The workflow itself reopens a report when scope or workbooks change; only a reviewer's return is a correction.
       : final?.status === 'Changes Requested' && !systemReopen(final.comments) ? (ready ? { state: 'blocked', correction: true, detail: 'Returned for correction' } : { state: 'not-started', detail: 'Returned for correction · resumes when laboratory work is complete' })
-      : final?.status === 'Changes Requested' ? (ready ? { state: 'in-progress', detail: 'Revision required' } : { state: 'not-started', detail: 'Revision required · after the additional work is QC approved' })
+      : final?.status === 'Changes Requested' ? (ready ? { state: 'in-progress', detail: 'Revision required' } : { state: 'not-started', detail: `Revision required · after the ${why === 'correction' ? 'corrected' : 'additional'} work is QC approved` })
       : ready ? (preparer ? { state: 'in-progress', detail: final?.status === 'Draft' ? 'Draft in preparation' : 'Ready to prepare' } : { state: 'blocked', setting: true, detail: 'Report preparation not configured' })
       : { state: 'not-started', detail: waitText }) } as FlowStep);
   if (o.finalReports.some((r) => r.checker)) steps.push({ id: 'report:check', label: 'Final report check', team: 'Report checker', owner: final?.checker || undefined,

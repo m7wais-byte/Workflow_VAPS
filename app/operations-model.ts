@@ -97,8 +97,16 @@ export const canManageJobAccess=(_job:JobRecord,actor:Actor)=>hasAccess(actor,'j
 export const jobFinished=(job:JobRecord)=>operationComplete(job)||(!job.operations?.dispatchedAt&&job.status==='Completed');
 /** The approved final report version, once it is recorded as issued (delivered) to the client. Approval alone is internal. */
 export const finalIssued=(job:JobRecord)=>{const r=latest(operationsFor(job).finalReports);return r?.status==='Approved'&&r.issuedAt?r:undefined;};
-/** Approved internally, not yet issued to the client. Jobs whose client approval was already recorded count as issued. */
-export const issuePending=(job:JobRecord)=>{const o=operationsFor(job);return !!job.operations?.dispatchedAt&&operationComplete(job)&&!finalIssued(job)&&!o.clientDisposal&&!o.cylindersReleased;};
+/**
+ * Jobs whose client approval or cylinder release was recorded before the issue step existed count as issued on the
+ * report's approval day. That applies to the revision approved before the record; a revision approved after it (a
+ * Correction/Revision, or additional work) still has to be issued.
+ */
+export const issuedByRecord=(job:JobRecord,r:ReportVersion|undefined=latest(operationsFor(job).finalReports))=>{const o=operationsFor(job);const recorded=[o.clientDisposal?.at,o.cylindersReleased?.at].filter((at):at is string=>!!at);return recorded.length>0&&(!r?.approvedAt||recorded.some(at=>at>=r.approvedAt!));};
+/** Approved internally, not yet issued to the client. */
+export const issuePending=(job:JobRecord)=>!!job.operations?.dispatchedAt&&operationComplete(job)&&!finalIssued(job)&&!issuedByRecord(job);
+/** The client has received a final report: one was recorded as issued, or (older jobs) the client's approval or the cylinder release was recorded. */
+export const reportReleased=(job:JobRecord)=>{const o=operationsFor(job);return o.finalReports.some(r=>!!r.issuedAt)||!!o.clientDisposal||!!o.cylindersReleased;};
 /** Calendar day (yyyy-mm-dd) in Oman for an ISO time. */
 export const omanDay=(iso:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Muscat'}).format(new Date(iso));
 /** Cylinder serials recorded on the job's samples (glass bottles and IATA cans excluded). */
@@ -159,6 +167,8 @@ export function samplingApproved(job:JobRecord):boolean { const reports=operatio
 export function legacyDispatch(job:JobRecord):boolean { const o=operationsFor(job);return !o.dispatchedAt&&!o.samplingReports.length&&samplingApproved(job); }
 export function allWorkDone(job:JobRecord):boolean {const o=operationsFor(job);return !!o.scopeConfirmedAt && !phase2Undecided(job).length && !unplannedValidation(job).length && o.activities.filter(a=>a.required).every(a=>a.status==='Completed'&&a.files.some(f=>f.status==='Available')) && !o.additions.some(a=>!a.confirmedAt);}
 export function finalReady(job:JobRecord):boolean {return allWorkDone(job)&&samplingApproved(job);}
+/** The final report revision now open is for a correction (a reopened test or a Correction/Revision), not for additional work. */
+export function revisionForCorrection(job:JobRecord):boolean{const o=operationsFor(job),since=o.finalReports.filter(r=>r.status==='Approved'&&r.approvedAt).at(-1)?.approvedAt;if(!since)return false;return (o.corrections||[]).some(c=>c.openedAt>since)||o.activities.some(a=>(a.history||[]).some(h=>(h.action==='reopened'||h.action==='correction')&&h.at>since));}
 /** The Correction/Revision still open on this job, if any. */
 export const openCorrection=(job:JobRecord)=>(operationsFor(job).corrections||[]).find(c=>c.status==='Open');
 export function operationComplete(job:JobRecord):boolean {return finalReady(job)&&latest(operationsFor(job).finalReports)?.status==='Approved';}
@@ -678,6 +688,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
    history.push({at:now,by:actor.id,action:'results-received',version:a.files.length,comments:['Received from '+ext.provider+' on '+command.receivedOn,command.notes.trim()].filter(Boolean).join(' · ')});reason='Results received from '+ext.provider;
   } else {
    if(!ext.receivedAt||!a.files.length)throw Error('Record the returned results before submitting them for review.');
+   if(a.files.at(-1)!.status!=='Available')throw Error('Record the corrected results first.');
    if(a.status!=='In Progress')throw Error(['Workbook Submitted','Awaiting QC','QC Returned'].includes(a.status)?'These results are already under internal review.':'Record the corrected results first.');
    a.status='Workbook Submitted';if(command.notes.trim())a.progressNotes=command.notes.trim();
    history.push({at:now,by:actor.id,action:'submitted',version:a.files.length,comments:command.notes.trim()||undefined});reason='External results submitted for review';
@@ -744,7 +755,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
  }
  case 'test-reopen':{
   const a=currentActivity();requireRole(actor,'analysis',streamLead(a.stream));
-  if(o.finalReports.some(r=>r.issuedAt)&&!openCorrection(next))throw Error('The final report has been issued to the client. Ask the Administrator (MA001) to open a Correction/Revision.');
+  if(reportReleased(job)&&!openCorrection(next))throw Error('The final report has been issued to the client. Ask the Administrator (MA001) to open a Correction/Revision.');
   if(!['Awaiting QC','Completed'].includes(a.status))throw Error(['Workbook Submitted','QC Returned'].includes(a.status)?'This test is waiting for your review: return it from the review instead.':'Only a test you have approved can be reopened.');
   if(command.reason.trim().length<10)throw Error('Give the reason for reopening (at least a sentence).');
   reopenTest(a,command.reason.trim(),'reopened');
@@ -753,7 +764,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
  case 'correction-open':{
   if(actor.id!==administratorId)throw Error('Only the Administrator (MA001) opens a Correction/Revision.');
   if(openCorrection(job))throw Error(openCorrection(job)!.id+' is still open on this job. Close it before opening another.');
-  if(!operationComplete(job)&&!o.finalReports.some(r=>r.issuedAt))throw Error('A Correction/Revision is opened on a completed job or after the final report is issued. Before that, the team lead reopens the test.');
+  if(!operationComplete(job)&&!reportReleased(job))throw Error('A Correction/Revision is opened on a completed job or after the final report is issued. Before that, the team lead reopens the test.');
   requireText(command.reason,'Reason');requireText(command.changes,'Changes required');
   const ids=[...new Set(command.testIds)],tests=ids.map(id=>{const a=o.activities.find(x=>x.id===id);if(!a)throw Error('Activity no longer exists.');if(a.status!=='Completed')throw Error(a.title+' · Sample '+a.sampleId+' is not completed, so it cannot be reopened for this correction.');return a;});
   const list=o.corrections||(o.corrections=[]);

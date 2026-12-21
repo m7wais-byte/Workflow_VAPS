@@ -101,7 +101,7 @@ test('the team lead reopens an approved test with a reason before the final repo
  assert.equal(now().history.at(-1).action,'reopened');
  const r=latest(operationsFor(j).finalReports);assert.equal(r.status,'Changes Requested');assert.equal(r.version,2,'the approved report gets a new revision');
  assert.equal(operationComplete(j),false);assert.notEqual(j.status,'Completed');
- assert.equal(briefingState(j).label,'Reopened · test returned');
+ assert.equal(briefingState(j).label,'Reopened · correction');
  assert.match(operationsFor(j).history.at(-1).reason,/^Reopened by the team lead · .* · Recheck the saturation pressure readings\./);
  assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Only a test you have approved/);
  const {workItems}=await bundle('app/work-items.ts');const item=workItems([j],{id:'NASSER',employees,policy,roles:{...defaultResponsibilities,qcReviewer:'AHAD'}},'2026-10-27').actions.find(a=>a.kind==='returned');
@@ -187,4 +187,45 @@ test('a third-party test reopened by a correction goes back through its coordina
  j=approveFinal(j,'Final job report v2');
  j=step(j,{type:'correction-close',id:'COR-1',outcome:'Reissued Intertek results recorded.'},'MA001');
  assert.equal(operationsFor(j).corrections[0].status,'Closed');
+});
+
+test('review fixes: a revision approved after the client approval still has to be issued; the badge and report step show the correction',async()=>{
+ const briefingState=await briefingOf();const {jobFlow}=await bundle('app/job-flow.ts');const {issuePending,issuedByRecord}=await bundle('app/operations-model.ts');
+ const roles={...defaultResponsibilities,qcReviewer:'AHAD'};
+ let j=step(finished(),{type:'report-issue'},'SALIM');
+ j=step(j,{type:'client-disposal',note:'Client approved'},'SALIM');
+ assert.equal(issuePending(j),false);
+ // Report-only correction: the report step is a revision, not a reviewer's return.
+ j=step(j,{type:'correction-open',reason:'Wrong well name on the report.',changes:'Correct the well name.',testIds:[]},'MA001');
+ const report=jobFlow(j,roles).sections.find(x=>x.id==='report');
+ const flow=jobFlow(j,roles);assert.ok(!report.groups.flatMap(g=>g.steps).some(x=>x.correction),'not shown as returned for correction');assert.equal(flow.correction,false,'the job is not marked Correction needed');
+ assert.ok(report.notes.some(n=>/A revised report is required for the correction\./.test(n)));
+ j=approveFinal(j,'Final job report v2');
+ assert.equal(issuedByRecord(j),false,'the client approval was recorded before this revision');
+ assert.equal(issuePending(j),true,'the revision must be issued');
+ assert.equal(briefingState(j).label,'Correction open · COR-1','still open until MA001 closes it');
+ j=step(j,{type:'correction-close',id:'COR-1',outcome:'Well name corrected.'},'MA001');
+ assert.equal(briefingState(j).label,'Completed · report not issued');
+ j=step(j,{type:'report-issue'},'SALIM');assert.equal(issuePending(j),false);assert.equal(briefingState(j).label,'Completed');
+});
+
+test('review fixes: an older job whose client approval was recorded without an issue step counts as issued for reopening',()=>{
+ let j=finished();j={...j,operations:{...operationsFor(j),clientDisposal:{by:'SALIM',at:'2026-10-27T09:00:00Z'}}};
+ const pvt=operationsFor(j).activities.find(a=>a.stream==='PVT');
+ assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Ask the Administrator \(MA001\)/);
+ assert.doesNotThrow(()=>step(j,{type:'correction-open',reason:'Client query.',changes:'Revise the report.',testIds:[pvt.id]},'MA001'));
+});
+
+test('review fixes: a reopened third-party test cannot be resubmitted with the rejected results; the badge stays on the correction',async()=>{
+ const briefingState=await briefingOf();
+ let j=finished();
+ const chem=operationsFor(j).activities.find(a=>a.stream==='Chemical');
+ const ext={provider:'Intertek',notes:'',expectedReturn:'',sentOn:'2026-10-28',sentAt:'2026-10-28T08:00:00Z',sentBy:'NASSER',receivedOn:'2026-10-30',receivedAt:'2026-10-30T08:00:00Z',receivedBy:'NASSER'};
+ j={...j,operations:{...operationsFor(j),activities:operationsFor(j).activities.map(a=>a.id===chem.id?{...a,external:ext}:a)}};
+ j=step(j,{type:'test-reopen',id:chem.id,reason:'Intertek units do not match the request.'},'BAHRI');
+ j=step(j,{type:'progress',id:chem.id,status:'In Progress',notes:''},'NASSER');
+ assert.throws(()=>step(j,{type:'external-submit',id:chem.id,notes:''},'NASSER'),/Record the corrected results first/);
+ j=step(j,{type:'external-results',id:chem.id,receivedOn:'2026-11-05',notes:'Corrected units',file:{id:'ext-3',name:'intertek-rev2.pdf',size:10,type:'application/pdf'}},'NASSER');
+ j=step(j,{type:'external-submit',id:chem.id,notes:''},'NASSER');
+ assert.equal(briefingState(j).label,'Reopened · correction','the label holds after the test is marked done again');
 });

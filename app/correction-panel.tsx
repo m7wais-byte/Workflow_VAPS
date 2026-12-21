@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { administratorId } from './authorization';
-import { latest, operationsFor, operationComplete, openCorrection, type Actor, type Command } from './operations-model';
+import { latest, reportReleased, operationsFor, operationComplete, openCorrection, type Actor, type Command } from './operations-model';
 import { ukDateTime } from './uk-date';
 import { teamName } from './team-name';
 import type { JobRecord } from './page';
@@ -14,7 +14,7 @@ import type { JobRecord } from './page';
  */
 export function CorrectionPanel({ job, actor, onCommand }: { job: JobRecord; actor: Actor; onCommand: (c: Command) => boolean }) {
   const o = operationsFor(job), list = o.corrections || [], open = openCorrection(job), admin = actor.id === administratorId;
-  const canOpen = admin && !open && (operationComplete(job) || o.finalReports.some((r) => r.issuedAt));
+  const canOpen = admin && !open && (operationComplete(job) || reportReleased(job));
   const [reason, setReason] = useState(''), [changes, setChanges] = useState(''), [tests, setTests] = useState<string[]>([]), [outcome, setOutcome] = useState('');
   if (!list.length && !canOpen) return null;
   const name = (id?: string) => actor.employees.find((e) => e.id === id)?.name || id || '—';

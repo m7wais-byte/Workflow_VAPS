@@ -447,5 +447,7 @@ The Sites edition signs each employee in with an individual username and passwor
   - MA001 closes it, with what was corrected, once the job is approved again: every test QC approved (including any the team lead reopened meanwhile) and the revised final report approved. Issuing the revision to the client then follows the usual issue step.
   - My work shows MA001 what the correction is waiting on (tests, then the report revision), then *Close COR-n*.
   - Third-party tests reopen the same way: the internal coordinator records the corrected results from the provider and submits them for review.
-  - The job progress calls the revision "revision for a correction" instead of "revision for additional work".
+  - The job progress, the report step and the job badge call the revision a correction (*Reopened · correction*), not additional work. A report-only correction is not shown as a reviewer's return.
+  - "Already issued" for these rules also covers older jobs whose client approval or cylinder release was recorded before the issue step existed. A revision approved after that record still has to be issued to the client (Record report issued), as any new revision.
+  - A reopened third-party test is submitted for review again only after the corrected results are recorded.
 
