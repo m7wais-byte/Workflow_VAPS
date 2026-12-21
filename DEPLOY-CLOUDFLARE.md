@@ -4,7 +4,7 @@ The Sites edition runs on a **VAPS-owned Cloudflare account** as a private test 
 
 | Piece | Name | Notes |
 |---|---|---|
-| Worker (the app) | `vaps-workflow-test` | Address: `https://vaps-workflow-test.<account subdomain>.workers.dev`, protected by Cloudflare Access |
+| Worker (the app) | `vaps-workflow-test` | Addresses: `https://central.vapsgateway.com` (staff) and `https://vaps-workflow-test.<account subdomain>.workers.dev`, both protected by Cloudflare Access |
 | D1 database | `vaps-test-db` | Jobs, settings, accounts, sessions, audit log |
 | R2 bucket | `vaps-test-files` | Uploaded files (workbooks, G-sheets, report documents, staff profile photos) |
 | Deploy workflow | `.github/workflows/deploy-test.yml` | Runs on every push to the `deploy/test` branch |
@@ -88,11 +88,25 @@ The OneDrive live test (ONEDRIVE-PILOT.md) needs some of the job flow first.
 Settings and secrets entered in the dashboard **survive every deploy**: the build sets `keep_vars`. Leave `MAIL_PROVIDER` unset; email stays off until VAPS IT approves it (EMAIL-SETUP.md).
 
 ### Turnstile on sign-in (optional, before Cloudflare Access is removed)
-1. In the Cloudflare dashboard open **Turnstile → Add widget**. Name: `Workflow VAPS sign-in`. Hostnames: the workers.dev address (later also the company address). Widget mode: **Managed**. Pre-clearance: **No**.
+1. In the Cloudflare dashboard open **Turnstile → Add widget**. Name: `Workflow VAPS sign-in`. Hostnames: the workers.dev address and `central.vapsgateway.com`. Widget mode: **Managed**. Pre-clearance: **No**.
 2. Copy the **Site key** and the **Secret key**. In *Worker → Settings → Variables and Secrets* add `TURNSTILE_SITE_KEY` as **Text** and `TURNSTILE_SECRET_KEY` as **Secret**, then **Deploy**.
 3. Check: the sign-in page shows "Verify you are human" above the button; sign-in works; *Forgot your password* step 1 shows it too.
 
 Turnstile is on only while both values exist. To switch it off (for example if sign-in is refused with "The security check could not be verified"), delete either value and deploy: the forms work as before. A wrong secret blocks every sign-in, MA001's included, until it is fixed or removed.
+
+### Staff address: central.vapsgateway.com
+The domain `vapsgateway.com` is on this Cloudflare account. `central.vapsgateway.com` serves the same Worker as the workers.dev address. Follow this order, so the address is never reachable without Access:
+1. **Access first.** In *Zero Trust → Access controls → Applications* create a **Self-hosted** application with the public hostname `central.vapsgateway.com` (subdomain `central`, domain `vapsgateway.com`), the existing policy **VAPS pilot testers** and a 24-hour session. The workers.dev Access application covers only the workers.dev addresses, not custom domains.
+2. **Custom domain.** Go to *Workers & Pages → vaps-workflow-test → Domains → Add Domain*, choose `vapsgateway.com`, subdomain `central`, *Production*. Cloudflare creates the DNS record and the certificate.
+   - Check: `curl -sI https://central.vapsgateway.com/` must answer `302` to a `cloudflareaccess.com` sign-in. If it answers `200`, remove the domain at once.
+3. **Turnstile.** Add `central.vapsgateway.com` to the widget's hostnames. Without it the security check fails on that address.
+4. **APP_ORIGIN** is a comma-separated list: `https://vaps-workflow-test.<account subdomain>.workers.dev,https://central.vapsgateway.com`.
+   - Every entry is an allowed origin. The **first** one is used for links in emails.
+   - Keep workers.dev first until the sign-in test on the new address passes. Then put `https://central.vapsgateway.com` first and **Deploy**; links in new emails then use the new address.
+
+**Deploys keep the domain.** The build configuration lists no routes, so `wrangler deploy` neither adds nor removes custom domains set in the dashboard. Check *Domains* after the next deploy anyway.
+
+**Removing Access** (only after the sign-in test passes and VAPS approves): delete the `central.vapsgateway.com` application and turn off Access on the workers.dev address. Turnstile and the staff password sign-in stay.
 
 ### OneDrive pilot settings (ONEDRIVE-PILOT.md, step 2)
 Where that document says "Sites panel", use *Worker → Settings → Variables and Secrets*:
@@ -123,4 +137,4 @@ Where that document says "Sites panel", use *Worker → Settings → Variables a
   - **Restoring:** `scripts/backup/restore.mjs` writes only into a new, **empty** D1 database (create one with `npx wrangler d1 create <name>`) and a bucket. It then checks the row counts and every file.
   - **Status:** the backup/restore drill has passed locally in Docker (DOCKER.md). It has not yet been run against Cloudflare.
   - **Still to decide (VAPS):** where backups are kept, how often they run, and for how long.
-- **Custom domain:** a domain such as `workflow.visionaps.com` needs the domain's DNS zone to be active on Cloudflare. That is a VAPS IT decision, because the Microsoft 365 email records live in the same zone.
+- **Custom domain:** staff use `central.vapsgateway.com` (see *Staff address* above). An address on `visionaps.com` is postponed. That zone stays at GoDaddy with the Microsoft 365 email records, so it would need Cloudflare for SaaS on `vapsgateway.com` and a CNAME record at GoDaddy.
