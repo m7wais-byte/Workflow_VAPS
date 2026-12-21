@@ -19,6 +19,8 @@ import { RequestListSettings } from './request-settings';
 import { defaultRequestLists, readRequestLists, requestListsKey, type RequestLists } from './request-book';
 import { OverlapNotice } from './person-picker';
 import { readLabTeams, storedLabTeams, labTeamsKey, emptyLabTeams, type LabTeams } from './lab-teams';
+import { eligibilityKey, readEligibility, storedEligibility, type Eligibility } from './assignment-eligibility';
+import { EligibilitySettings } from './eligibility-settings';
 import { PvtLab, type LabTestProgress } from "./pvt-lab";
 import { labComplete, type LabPlan } from "./lab-work";
 import { ClientLogo } from "./client-logo";
@@ -508,6 +510,7 @@ function Workspace({ session }: { session?: SessionProps }) {
   const [legacyView,setLegacyView]=useState(false);
   const [dispatchReview,setDispatchReview]=useState(false);
   const [settingsPage, setSettingsPage] = useState('');
+  const [eligibility, setEligibility] = useState<Eligibility>(() => storedEligibility());
   const [requestLists, setRequestLists] = useState<RequestLists>(defaultRequestLists);
   const [requestListsError, setRequestListsError] = useState('');
   const [clientSearch, setClientSearch] = useState('');
@@ -594,6 +597,7 @@ function Workspace({ session }: { session?: SessionProps }) {
       try { setRequestLists(readRequestLists(store().getItem(requestListsKey))); setRequestListsError(''); } catch { setRequestListsError('Request Book lists could not be read. Saved data has been preserved; the built-in lists are shown and cannot be changed until it is repaired.'); }
       try { setLabTeams(readLabTeams(store().getItem(labTeamsKey), loadDirectory().employees.map(person => person.id))); setLabTeamsError(""); }
       catch { setLabTeams(emptyLabTeams()); setLabTeamsError("Saved laboratory teams could not be loaded. Test assignment is blocked until they are saved again."); }
+      setEligibility(storedEligibility());
     };
     load();
     const onStorage = (event: StorageEvent) => { if (event.key === authorizationKey || event.key === responsibilitiesKey || event.key === testRoutingKey || event.key === testCatalogueKey || event.key === labTeamsKey || event.key === "vaps-demo-setup-v1" || event.key === null) load(); };
@@ -2137,7 +2141,7 @@ function Workspace({ session }: { session?: SessionProps }) {
             </>
           ) : workspaceView === "settings" ? (
             <>
-              <SettingsShell page={settingsPage} can={hasPermission} overviewExtra={currentEmployee.id === administratorId ? <>{session && <DataImportPanel onImported={(notice) => session.reload(notice)} />}<DataExportPanel actorId={currentEmployee.id} /></> : null}>
+              <SettingsShell page={settingsPage} can={hasPermission} isAdministrator={currentEmployee.id === administratorId} overviewExtra={currentEmployee.id === administratorId ? <>{session && <DataImportPanel onImported={(notice) => session.reload(notice)} />}<DataExportPanel actorId={currentEmployee.id} /></> : null}>
               {directoryError && <p role="alert">{directoryError}</p>}
               {notice && <p role="status">{notice}</p>}
               {settingsPage==='employees' && hasPermission('employees') && <EmployeeSettings directory={directory} onSave={saveDirectory} jobs={storedJobs} onReview={item=>{setWorkflowJobId(item.id);setWorkspaceView('workflow');}} />}
@@ -2145,6 +2149,11 @@ function Workspace({ session }: { session?: SessionProps }) {
               {settingsPage==='accounts' && session && hasPermission('authorization') && <AccountSettings employees={demoEmployees} meAccountId={session.me.accountId} isAdministrator={currentEmployee.id === administratorId} positionOf={(e) => directory.positions.find((p) => p.id === e.positionId)?.name || e.role} />}
               {settingsPage==='company' && hasPermission('company') && <CompanySettings company={company} onSave={next=>{if(!hasPermission('company')) throw Error('You cannot manage company details.'); store().setItem('vaps-company-v1',JSON.stringify(next));setCompany(next);}} />}
               {settingsPage === "equipment" && hasPermission("tests") && <EquipmentSettings />}
+              {settingsPage === "eligibility" && currentEmployee.id === administratorId && <EligibilitySettings key={JSON.stringify(eligibility)} value={eligibility} employees={demoEmployees} departments={directory.departments} onSave={(next) => {
+                if (currentEmployee.id !== administratorId) return false;
+                try { const validated = readEligibility(JSON.stringify(next), demoEmployees.map((person) => person.id)); store().setItem(eligibilityKey, JSON.stringify(validated)); setEligibility(validated); recordActivity("Updated the list of employees eligible for laboratory work", "Settings"); setNotice("Eligible for assignment list saved."); return true; }
+                catch { setNotice("The list could not be saved. Please try again."); return false; }
+              }} />}
               {settingsPage === "request-lists" && hasPermission("requestsOverview") && <RequestListSettings lists={requestLists} error={requestListsError} onSave={(next) => { if (!hasPermission("requestsOverview") || requestListsError) return false; try { store().setItem(requestListsKey, JSON.stringify(next)); setRequestLists(next); return true; } catch { return false; } }} />}
               {settingsPage === "tests" && hasPermission("tests") && <TestCatalogueSettings key={JSON.stringify([customTests, savedRoutingRaw])} custom={customTests} saved={savedRoutingRaw} error={testRoutingError} demoActive={demoActive} onSave={(custom, routing) => {
                 if (!hasPermission("tests") || testRoutingError) return false;

@@ -1,4 +1,5 @@
 import type { ReportLetterhead } from './sampling-report-model';
+import { isDriver, isEligible } from './assignment-eligibility';
 import type { JobRecord } from './page';
 import { administratorId, allowed, defaultResponsibilities, roleHolder, storedResponsibilities, responsibilityLabels, type Authorization, type Permission, type Responsibilities, type Responsibility } from './authorization';
 import type { Employee } from './employee-directory';
@@ -138,14 +139,14 @@ export function assignmentEngineers(actor:Actor,stream?:Stream):string[]{
  const first=stream?[...(actor.teams?.[stream]||[]),holder(actor,streamLead(stream))]:[];
  return [...new Set([...first,...actor.employees.map(e=>e.id)].filter(Boolean))].filter(id=>actor.employees.some(e=>e.id===id&&assignable(e)));
 }
-/** Drivers: the Transport department (the same rule as the dispatch form). */
-export const isDriver=(e:Pick<Employee,'departmentId'|'role'>)=>e.departmentId==='transport'||e.role==='transport';
+export { isDriver };
 /**
- * Who may be given laboratory work (owner decision D5, 7–8 Dec): any active employee from any department, except
- * management (MA001) and drivers. Checked here for every new assignee, so the server refuses what the lists hide.
+ * Who may be given laboratory work (owner decision D5, 7–8 Dec): active employees on the Settings → Eligible for
+ * assignment list (by default everyone except management, MA001, and drivers). Checked here for every new assignee, so
+ * the server refuses what the lists hide.
  */
-export const assignable=(e:Employee)=>e.active&&e.id!==administratorId&&!isDriver(e);
-const notAssignable=(e:Employee)=>`${e.name} cannot be given laboratory work: management (MA001) and drivers are not assigned tests. Select another employee.`;
+export const assignable=(e:Employee)=>e.active&&isEligible(e);
+const notAssignable=(e:Employee)=>`${e.name} cannot be given laboratory work: they are not on the Eligible for assignment list (Settings). Select another employee.`;
 function eligible(actor:Actor,id:string){const e=actor.employees.find(x=>x.id===id);if(!e?.active)throw Error('Select an active employee.');if(!assignable(e))throw Error(notAssignable(e));}
 /** Passes with the area permission, or with job access when the employee is assigned to this exact work. */
 function requireAssigned(actor:Actor,permission:Permission,assigned:boolean){if(!hasAccess(actor,permission)&&!(assigned&&hasAccess(actor,'jobDetails')))throw Error('This action is not assigned to your active profile or permission.');}

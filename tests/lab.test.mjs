@@ -51,8 +51,8 @@ test('team leads assign their own stream to any eligible employee; assigning gra
  assert.equal(assign(j,pvt,'YAQEEN','SHEREIQI').operations.activities.find(a=>a.id===pvt.id).owner,'YAQEEN','cross-department assignment is valid');
  assert.doesNotThrow(()=>assign(j,pvt,'NASSER','SHEREIQI',{teams:null}),'team lists only order the picker');
  // Owner decision D5 (7–8 Dec): management (MA001) and drivers are not given laboratory work; the server refuses them.
- assert.throws(()=>assign(j,pvt,'HUMAID','SHEREIQI'),/drivers are not assigned tests/);
- assert.throws(()=>assign(j,pvt,'MA001','SHEREIQI'),/management \(MA001\)/);
+ assert.throws(()=>assign(j,pvt,'HUMAID','SHEREIQI'),/not on the Eligible for assignment list/);
+ assert.throws(()=>assign(j,pvt,'MA001','SHEREIQI'),/not on the Eligible for assignment list/);
  const otherJob=assign(j,pvt,'HUSSEINI','SHEREIQI');
  assert.equal(step(otherJob,{type:'progress',id:pvt.id,status:'In Progress',notes:'Started'},'HUSSEINI').operations.activities.find(a=>a.id===pvt.id).status,'In Progress','the assignee acts on their own task through the assignment');
  assert.throws(()=>step(otherJob,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'HUSSEINI'),/not assigned/,'assignment never grants review rights');
@@ -161,8 +161,33 @@ test('eligible for laboratory work: active staff from any department, never MA00
  let j=released();const pvt=act(j,'1.01','PVT');
  const legacy={...j,operations:{...j.operations,activities:j.operations.activities.map(a=>a.id===pvt.id?{...a,owner:'HUMAID',status:'Scheduled',start:'2026-10-30',due:'2026-11-01'}:a)}};
  assert.equal(assign(legacy,act(legacy,'1.01','PVT'),'HUMAID','SHEREIQI').operations.activities.find(a=>a.id===pvt.id).owner,'HUMAID');
- assert.throws(()=>assign(legacy,act(legacy,'1.01','PVT'),'MA001','SHEREIQI'),/management \(MA001\)/);
+ assert.throws(()=>assign(legacy,act(legacy,'1.01','PVT'),'MA001','SHEREIQI'),/not on the Eligible for assignment list/);
  // A third-party test's internal coordinator follows the same rule when the scope is released.
  const problems=labScopeProblems(j,[{sampleId:'1.01',destination:'PVT',pvtTests:['Black Oil — DL'],chemicalTests:[],notes:'',excluded:false,exclusionReason:'',execution:{'Black Oil — DL':{by:'Third-party',provider:'Intertek',notes:'',coordinator:'ALI'}}}],{pressure:'1',pressureUnit:'psi',temperature:'1',temperatureUnit:'°C',notes:''},routing,roles,undefined,actor('SALIM'));
- assert.ok(problems.some(p=>/drivers are not assigned tests/.test(p)),problems.join(' | '));
+ assert.ok(problems.some(p=>/not on the Eligible for assignment list/.test(p)),problems.join(' | '));
+});
+
+test('Settings → Eligible for assignment changes the default both ways; the server check follows the saved list',async()=>{
+ const {assignable,assignmentEngineers}=await bundle('app/operations-model.ts');
+ const {readEligibility,eligibilityFrom,eligibleByDefault}=await bundle('app/assignment-eligibility.ts');
+ const by=id=>employees.find(e=>e.id===id);
+ store.set('vaps-assignment-eligibility-v1',JSON.stringify({overrides:{HUMAID:true,HUSSEINI:false}}));
+ try{
+  assert.equal(assignable(by('HUMAID')),true,'a driver switched on');
+  assert.equal(assignable(by('HUSSEINI')),false,'an employee switched off');
+  assert.equal(assignable(by('MA001')),false,'MA001 stays out unless switched on');
+  const list=assignmentEngineers(actor('SHEREIQI'),'PVT');
+  assert.ok(list.includes('HUMAID')&&!list.includes('HUSSEINI'));
+  let j=released();
+  assert.equal(assign(j,act(j,'1.01','PVT'),'HUMAID','SHEREIQI').operations.activities.find(a=>a.id===act(j,'1.01','PVT').id).owner,'HUMAID');
+  assert.throws(()=>assign(j,act(j,'1.01','PVT'),'HUSSEINI','SHEREIQI'),/not on the Eligible for assignment list/);
+ }finally{store.delete('vaps-assignment-eligibility-v1');}
+ // Only the differences from the default are stored, so an employee added later follows the default.
+ const ids=employees.map(e=>e.id);
+ const eligible=new Set(employees.filter(eligibleByDefault).map(e=>e.id));eligible.add('MA001');eligible.delete('NASSER');
+ assert.deepEqual(eligibilityFrom(employees,eligible),{overrides:{MA001:true,NASSER:false}});
+ assert.deepEqual(readEligibility(null,ids),{overrides:{}});
+ assert.throws(()=>readEligibility(JSON.stringify({overrides:{NOBODY:true}}),ids),/Invalid/,'unknown employee refused');
+ assert.throws(()=>readEligibility(JSON.stringify({overrides:{NASSER:'yes'}}),ids),/Invalid/);
+ assert.throws(()=>readEligibility(JSON.stringify(['NASSER']),ids),/Invalid/);
 });

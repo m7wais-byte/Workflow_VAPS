@@ -236,6 +236,21 @@ test('permissions: settings, accounts and Trash need their own permission', asyn
   assert.equal(record.status, 403);
 });
 
+test('Settings → Eligible for assignment: only MA001 saves it, the value is checked, and the server applies it to assignments', async () => {
+  const key = 'vaps-assignment-eligibility-v1';
+  const put = (cookie, value, revision) => call('record', 'PUT', '/api/workspace/records/' + key, { cookie, params: { key }, json: { value: JSON.stringify(value), revision } });
+  const salim = await signIn('SALIM'), ma = await signIn('MA001');
+  const refused = await put(salim, { overrides: { NASSER: false } }, 0);
+  assert.equal(refused.status, 403); assert.match(refused.data.error, /Only the Administrator can change this list/);
+  assert.equal((await put(ma, { overrides: { NOBODY: true } }, 0)).status, 400, 'unknown employee');
+  const saved = await put(ma, { overrides: { NASSER: false } }, 0);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  const records = (await call('workspace', 'GET', '/api/workspace', { cookie: salim })).data.records;
+  assert.equal(records[key], JSON.stringify({ overrides: { NASSER: false } }), 'every employee reads the list');
+  assert.equal((await put(ma, {}, 1)).status, 400, 'a value without overrides is refused');
+  assert.equal((await put(ma, { overrides: {} }, 1)).status, 200, 'back to the default');
+});
+
 test('workflow: laboratory, QC and final approval follow the configured duties on the server', async () => {
   const get = async (who, id) => (await call('workspace', 'GET', '/api/workspace', { cookie: await signIn(who) })).data.jobs.find((j) => j.job.id === id);
   const run = async (who, id, commands) => { const j = await get(who, id); return call('operations', 'POST', `/api/jobs/${id}/operations`, { cookie: await signIn(who), params: { id }, json: { commands, revision: j ? j.revision : 1 } }); };

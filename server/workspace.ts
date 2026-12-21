@@ -5,6 +5,7 @@
  * against the records stored here, through `runWithStorage`. The acting employee is always the session's employee.
  */
 import { runWithStorage, sharedKeys, isSharedKey, type SharedKey, type StorageLike } from "../app/app-storage";
+import { readEligibility } from "../app/assignment-eligibility";
 import { loadDirectory, validateDirectory, directoryKey, type Directory } from "../app/employee-directory";
 import { administratorId, readAccessRoles, storedSuperUsers, readAuthorization, authorizationKey, readResponsibilities, responsibilitiesKey, storedResponsibilities, unassignedResponsibilities, type Authorization, type Permission } from "../app/authorization";
 import { storedTestRouting, readSavedRouting, testRoutingKey } from "../app/test-routing";
@@ -87,7 +88,7 @@ export function visibleJobs(ctx: Context, actor: Actor, jobs: Map<string, Stored
 
 /** "administrator": only the project administrator may change it (access roles), whatever Authorization says. */
 const permissionFor: Record<SharedKey, Permission[] | "administrator"> = {
-  "vaps-access-roles-v1": "administrator",
+  "vaps-access-roles-v1": "administrator", "vaps-assignment-eligibility-v1": "administrator",
   "vaps-directory-v1": ["employees"], "vaps-authorization-v1": ["authorization"], "vaps-responsibilities-v1": ["authorization"], "vaps-lab-teams-v1": ["authorization"],
   "vaps-test-catalogue-v1": ["tests"], "vaps-test-routing-v1": ["tests"], "vaps-lab-equipment-v1": ["tests"], "vaps-request-lists-v1": ["requestsOverview"],
   "vaps-company-v1": ["company"], "vaps-demo-clients-v1": ["settings"], "vaps-custom-bottles-v1": ["inventory"], "vaps-cylinder-status-v1": ["inventory", "sampling"],
@@ -132,6 +133,7 @@ export function validateRecord(ctx: Context, key: SharedKey, raw: string): strin
         return raw;
       }
       case "vaps-access-roles-v1": return JSON.stringify(readAccessRoles(raw, ids));
+      case "vaps-assignment-eligibility-v1": return JSON.stringify(readEligibility(raw, ids));
       case "vaps-cylinder-status-v1": { if (!isObject(value)) throw invalid(); readCylinderStatus(raw); return raw; }
     }
   } catch (error) { if (error instanceof Error && "status" in error) throw error; throw invalid(); }
@@ -142,7 +144,7 @@ export async function saveRecord(db: D1Database, ctx: Context, actor: Actor, who
   if (!isSharedKey(key)) throw fail(404, "Unknown settings record.");
   if (typeof raw !== "string" || !Number.isInteger(revision) || (revision as number) < 0) throw fail(400, "The settings could not be read.");
   const needed = permissionFor[key];
-  if (needed === "administrator" ? actor.id !== administratorId : !needed.every((p) => can(ctx, actor, p))) throw fail(403, needed === "administrator" ? "Only the Administrator can change access roles." : "You do not have permission to change these settings.");
+  if (needed === "administrator" ? actor.id !== administratorId : !needed.every((p) => can(ctx, actor, p))) throw fail(403, needed === "administrator" ? (key === "vaps-access-roles-v1" ? "Only the Administrator can change access roles." : "Only the Administrator can change this list.") : "You do not have permission to change these settings.");
   const value = validateRecord(ctx, key, raw);
   const write = revision === 0
     ? db.prepare("INSERT INTO settings (key, value, revision, updated_by, updated_at) VALUES (?, ?, 1, ?, ?) ON CONFLICT(key) DO NOTHING").bind(key, value, who.employeeId, at)
