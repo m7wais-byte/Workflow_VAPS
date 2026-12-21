@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Settings2, PlayCircle } from "lucide-react";
 import type { JobRecord } from "./page";
-import { samplingApproved, samplingTeam, samplingWorkers, samplingStarted, canManageJobAccess, canViewJobAccess, operationsFor, jobFinished, issuePending, finalIssued, latest, omanDay, jobCylinderSerials, hasAccess, holder, type Actor, type Command } from "./operations-model";
+import { openCorrection, samplingApproved, samplingTeam, samplingWorkers, samplingStarted, canManageJobAccess, canViewJobAccess, operationsFor, jobFinished, issuePending, finalIssued, latest, omanDay, jobCylinderSerials, hasAccess, holder, type Actor, type Command } from "./operations-model";
 import { legacyPlan, planRecordCount, rowSummary } from "./sampling-plan";
 import { ukDate, ukDateTime } from "./uk-format";
 import { PersonOptions } from "./person-picker";
@@ -21,7 +21,14 @@ export function briefingState(job: JobRecord): { label: string; tone: "st-comple
   if (jobFinished(job)) return issuePending(job)
     ? { label: "Completed · report not issued", tone: "st-completed", line: "The job is completed. The final report is approved and waits to be issued to the client." }
     : { label: "Completed", tone: "st-completed", line: "The job is completed." };
-  if (o.finalReports.some((r) => r.status === "Approved")) return { label: "Reopened · additional work", tone: "st-in-progress", line: "The job was completed and is open again for additional work." };
+  const correction = openCorrection(job);
+  if (correction) return { label: `Correction open · ${correction.id}`, tone: "st-in-progress", line: `Correction/Revision opened by the Administrator: ${correction.reason}` };
+  if (o.finalReports.some((r) => r.status === "Approved")) {
+    const returned = o.activities.some((a) => a.status !== "Completed" && ["reopened", "correction"].includes((a.history || []).at(-1)?.action || ""));
+    return returned
+      ? { label: "Reopened · test returned", tone: "st-in-progress", line: "The job was completed and a test is open again for correction." }
+      : { label: "Reopened · additional work", tone: "st-in-progress", line: "The job was completed and is open again for additional work." };
+  }
   if (samplingStarted(job)) return { label: "Started · in progress", tone: "st-in-progress", line: samplingApproved(job) ? "Sampling is completed and the sampling report is approved." : "Sampling work is in progress." };
   return { label: "Not started", tone: "st-not-started", line: "" };
 }

@@ -434,4 +434,15 @@ The Sites edition signs each employee in with an individual username and passwor
 - **Laboratory test files** (`labFileAccess`, app/job-access.ts, applied in the interface and by the server).
   - Third-party results open for the job's participants (named on the job or linked to it by an assignment or a duty) and MA001. The company overview alone is not enough.
   - A workbook file uploaded before this change opens for MA001 only.
+- **Reopen by the team lead** (before the final report is issued).
+  - From Lab work, the stream's team lead reopens a test they approved (Awaiting QC or Completed), with a reason.
+  - The version's approvals are cancelled and kept as the record (reopened by, when, why). The test goes back to its engineer, who corrects the workbook and marks it done again; team-lead and QC review follow as usual.
+  - A final report awaiting approval returns for correction; an approved one gets a new revision.
+  - Once any final report version has been issued, the lead is refused and MA001 opens a Correction/Revision.
+- **Correction/Revision (MA001)** on a completed job or after the final report is issued. Shown on the job overview.
+  - MA001 records the reason and the changes required, and chooses the completed tests to reopen. None is a report-only correction.
+  - Reopened tests go back to their engineers as above. The final report gets a new revision, noted with the correction number (COR-1, COR-2…), and the issued version stays in the record.
+  - One correction is open at a time. While it is open the team lead may also reopen tests.
+  - The job badge shows *Correction open · COR-n*.
+  - MA001 closes it, with what was corrected, once every reopened test is QC approved again. My work shows MA001 the waiting state, then *Close COR-n*.
 
