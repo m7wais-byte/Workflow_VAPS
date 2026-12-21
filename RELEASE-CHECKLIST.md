@@ -58,7 +58,7 @@ Where to set them (update 28 Nov): on Cloudflare, *Worker → Settings → Varia
 | Setting | Release value |
 |---|---|
 | `DB` / `FILES` bindings | Present. Check with `GET /api/deployment` → `bindings.DB: true, FILES: true` |
-| `APP_ORIGIN` | The official dashboard URL (single value) |
+| `APP_ORIGIN` | The official dashboard URL first; further comma-separated values are extra allowed origins |
 | `MAIL_PROVIDER` | **unset** (nothing is sent). Set it only for step 7 |
 | `MAIL_ALLOWED_RECIPIENTS` | unset. For step 7: the first group's exact addresses only, **never `*`** |
 | `NOTIFY_STAFF` | unset during preparation |
