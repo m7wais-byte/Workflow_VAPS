@@ -22,7 +22,7 @@ export function EligibilitySettings({ value, employees, departments, onSave }: {
   return <section className="panel authorization-panel" id="eligibility">
     <div className="panel-heading"><div><span className="eyebrow">LABORATORY WORK</span><h2>Who can be given laboratory tests</h2><p>Ticked employees are offered in every laboratory assignment list: tests, Validation steps, bulk assign and the internal coordinator of third-party work. The team is listed first; the list is not limited to the team. By default everyone is ticked except management (MA001) and drivers. Leaving someone out keeps the work already assigned to them.</p></div></div>
     <p className="settings-note">{draft.size} of {active.length} active employees eligible{differs ? ` · ${differs} changed from the default` : ' · default list'}</p>
-    <div className="lab-team-grid">{groups.map((g) => <fieldset key={g.id || 'none'} className="lab-team-list"><legend>{g.name} · {g.people.filter((e) => draft.has(e.id)).length} of {g.people.length}</legend>
+    <div className="lab-team-grid">{groups.map((g) => <fieldset key={g.id || 'none'} className="lab-team-list"><legend>{g.name.charAt(0).toUpperCase() + g.name.slice(1)} · {g.people.filter((e) => draft.has(e.id)).length} of {g.people.length}</legend>
       {g.people.map((e) => <label key={e.id} className="ops-check"><input type="checkbox" checked={draft.has(e.id)} onChange={(event) => toggle(e.id, event.target.checked)} /> {e.name} <small>{e.id}{eligibleByDefault(e) ? '' : ' · left out by default'}</small></label>)}
     </fieldset>)}</div>
     <footer>
