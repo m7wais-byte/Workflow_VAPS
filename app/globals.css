@@ -59,6 +59,12 @@ h1 { margin:8px 0 7px; font-family:Georgia,serif; font-weight:500; font-size:32p
 .stepper .skipped { color:#98a3a8; }
 .stepper .skipped span { border-style:dashed; background:#ecefef; color:#8b979b; }
 .stepper .skipped::after { background:#d8ddde !important; }
+/* Sticks just below the top navigation bar (sticky, about 64–70 px high on screen). */
+.save-indicator { position:sticky; top:80px; z-index:5; margin:0 0 10px auto; width:max-content; padding:4px 10px; border-radius:999px; font-size:.75rem; font-weight:600; border:1px solid var(--line); background:#fff; color:#5d6b78; }
+.save-indicator.saving { color:#8a5a00; border-color:#ecd49a; background:#fff8e6; }
+.save-indicator.saved { color:#21675f; border-color:#b9ded8; background:#eaf6f3; }
+.save-indicator.error { color:#9b1c1c; border-color:#f0b4b4; background:#fdecec; }
+@media print { .save-indicator { display:none !important; } }
 .notice { margin:0 0 16px; padding:11px 14px; border:1px solid #b9ded8; background:#eaf6f3; color:#21675f; border-radius:6px; display:flex; align-items:center; gap:9px; font-size:.875rem; }
 .notice>span { border-radius:50%; background:var(--teal); color:white; width:18px; height:18px; display:grid; place-items:center; font-size:.875rem; }
 .notice button { margin-left:auto; border:0; background:transparent; cursor:pointer; }

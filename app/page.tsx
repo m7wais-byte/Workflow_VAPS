@@ -57,6 +57,7 @@ import { DateInput, TimeInput, ukDate, ukDateTime } from "./uk-date";
 import { DOWNHOLE_TOOL, cylinderTypes, migrateJobNames, migrateCylinder, renameSource } from "./naming";
 import { appStorage, serverMode, type StorageLike } from "./app-storage";
 import { jobIntent, onSync, allJobNumbers } from "./workspace-sync";
+import { SaveIndicator } from "./save-indicator";
 import { AuthGate, PasswordChangeForm, type SessionProps } from "./auth-gate";
 import { AccountSettings } from "./account-settings";
 
@@ -1001,9 +1002,14 @@ function Workspace({ session }: { session?: SessionProps }) {
     persistActivities(next);
   }
 
-  /** Saves the editor state. With send, the job is dispatched to Sampling against freshly read settings; a refusal throws. */
-  function updateCurrentJob(nextStage: string, nextAction: string, stageUpdates: Record<string, WorkflowStatus> = {}, action?: string, recordUpdates: Partial<JobRecord> = {}, send = false): boolean {
+  /**
+   * Saves the editor state. With send, the job is dispatched to Sampling against freshly read settings; a refusal throws.
+   * With defer (typing, checklist ticks), the save waits for a short pause or for the field to lose focus.
+   */
+  function updateCurrentJob(nextStage: string, nextAction: string, stageUpdates: Record<string, WorkflowStatus> = {}, action?: string, recordUpdates: Partial<JobRecord> = {}, send = false, defer = false): boolean {
     if (!currentEmployee) return false;
+    // A completed Sampling Preparation is locked: a late edit or a second Complete never takes it back to In Progress.
+    if (currentJob && stageUpdates["Sampling Preparation"] && currentJob.stages.find((item) => item.name === "Sampling Preparation")?.status === "Completed") { setNotice("Sampling Preparation is already completed and locked. This change was not saved."); return false; }
     if ((!currentJob || isDraft(currentJob)) && !hasPermission("createJob")) { setNotice("You are not authorized to create jobs."); return false; }
     // Same job-access rule as the job route and workflow commands, checked against settings read now.
     if (currentJob && !canOpenJob(currentJob, { ...freshActor(), jobs })) { setNotice(noJobAccessMessage); return false; }
@@ -1053,7 +1059,7 @@ function Workspace({ session }: { session?: SessionProps }) {
     if(!currentJob){const stored:JobRecord[]=JSON.parse(store().getItem(jobsStorageKey)||'[]');assertJobNumberAvailable(updated, stored);if(stored.some(item=>item.id===updated.id))throw Error(`Job ID ${updated.jobNumber} is already in use. Refresh and try again; nothing was saved.`);}
     if(currentJob?.operations && currentJob.report?.reportStatus==="Completed")updated.report=currentJob.report;
     if(updated.operations && !operationComplete(updated) && updated.status==="Completed") updated.status="Sampling Completed";
-    if (!send) jobIntent(jobId, { kind: "save" });
+    if (!send) jobIntent(jobId, { kind: "save", defer });
     persistJobs(jobs.some((item) => item.id === jobId) ? jobs.map((item) => item.id === jobId ? updated : item) : [updated, ...jobs]);
     if (action) recordActivity(action, jobId, now);
     return true;
@@ -1515,7 +1521,7 @@ function Workspace({ session }: { session?: SessionProps }) {
     const nextTasks = coordinationTasks.map((task) => ["bottle", "bottleSerial", "bottleCapacity", "containerType", "containerId", "containerVolume"].includes(field) && task.label === "Assign the required cylinders" ? { ...task, completed: false, completedBy: undefined, completedAt: undefined } : task);
     setSamples(nextSamples);
     setCoordinationTasks(nextTasks);
-    if (currentJob) updateCurrentJob(currentJob.currentStage, currentJob.nextAction, {}, undefined, { samples: nextSamples, coordinationTasks: nextTasks });
+    if (currentJob) updateCurrentJob(currentJob.currentStage, currentJob.nextAction, {}, undefined, { samples: nextSamples, coordinationTasks: nextTasks }, false, true);
     setPreparationError([]);
   }
 
@@ -1592,7 +1598,7 @@ function Workspace({ session }: { session?: SessionProps }) {
     setCoordinationTasks(nextTasks);
     setCoordinationDetails(nextDetails);
     setPreparationError([]);
-    if (currentJob) updateCurrentJob("Sampling Preparation", "Complete pre-job coordination", { "Sampling Preparation": "In Progress" }, field === "toolsRequired" && value !== "To Be Confirmed" ? `confirmed tools requirement as ${value}` : undefined, { coordinationTasks: nextTasks, coordinationDetails: nextDetails, events: nextEvents });
+    if (currentJob) updateCurrentJob("Sampling Preparation", "Complete pre-job coordination", { "Sampling Preparation": "In Progress" }, field === "toolsRequired" && value !== "To Be Confirmed" ? `confirmed tools requirement as ${value}` : undefined, { coordinationTasks: nextTasks, coordinationDetails: nextDetails, events: nextEvents }, false, true);
   }
 
   /** Ticks or unticks a checklist item. Returns false when the tick is refused because its details are missing. */
@@ -1620,7 +1626,7 @@ function Workspace({ session }: { session?: SessionProps }) {
       nextEvents = [...events, { date, time, description: `Pre-job checklist completed: ${task.label}`, createdBy: currentEmployee.id, createdAt: timestamp }].sort((left, right) => `${left.date || ""}T${left.time}`.localeCompare(`${right.date || ""}T${right.time}`));
       setEvents(nextEvents);
     }
-    updateCurrentJob("Sampling Preparation", "Complete pre-job coordination", { "Sampling Preparation": "In Progress" }, completed && task ? `completed pre-job task: ${task.label}` : undefined, { coordinationTasks: nextTasks, coordinationDetails, events: nextEvents });
+    updateCurrentJob("Sampling Preparation", "Complete pre-job coordination", { "Sampling Preparation": "In Progress" }, completed && task ? `completed pre-job task: ${task.label}` : undefined, { coordinationTasks: nextTasks, coordinationDetails, events: nextEvents }, false, true);
     return true;
   }
 
@@ -2226,6 +2232,7 @@ function Workspace({ session }: { session?: SessionProps }) {
           })()}
 
 
+          {currentJob && <SaveIndicator />}
           {samplingFlow ? (() => {
             const prep = currentJob!.stages.find((item) => item.name === "Sampling Preparation")?.status;
             const done = samples.filter((sample) => sample.dataComplete).length;

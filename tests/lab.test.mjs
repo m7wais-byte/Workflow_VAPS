@@ -44,15 +44,18 @@ test('released scope routes PVT, Chemical and Both to separate items; excluded s
  assert.equal(o.labScopes[0].routing['Black Oil — DL'],'PVT','routing snapshot kept');
 });
 
-test('team leads assign their own stream to anyone in the directory; assigning grants no permission; history is kept',()=>{
+test('team leads assign their own stream to any eligible employee; assigning grants no permission; history is kept',()=>{
  let j=released();const pvt=act(j,'1.01','PVT'),chem=act(j,'1.02','Chemical');
  assert.throws(()=>assign(j,pvt,'NASSER','BAHRI'),/not assigned/);
  assert.throws(()=>assign(j,chem,'YAQEEN','SHEREIQI'),/not assigned/);
  assert.equal(assign(j,pvt,'YAQEEN','SHEREIQI').operations.activities.find(a=>a.id===pvt.id).owner,'YAQEEN','cross-department assignment is valid');
  assert.doesNotThrow(()=>assign(j,pvt,'NASSER','SHEREIQI',{teams:null}),'team lists only order the picker');
- const driverJob=assign(j,pvt,'HUMAID','SHEREIQI');
- assert.equal(step(driverJob,{type:'progress',id:pvt.id,status:'In Progress',notes:'Started'},'HUMAID').operations.activities.find(a=>a.id===pvt.id).status,'In Progress','the assignee acts on their own task through the assignment');
- assert.throws(()=>step(driverJob,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'HUMAID'),/not assigned/,'assignment never grants review rights');
+ // Owner decision D5 (7–8 Dec): management (MA001) and drivers are not given laboratory work; the server refuses them.
+ assert.throws(()=>assign(j,pvt,'HUMAID','SHEREIQI'),/drivers are not assigned tests/);
+ assert.throws(()=>assign(j,pvt,'MA001','SHEREIQI'),/management \(MA001\)/);
+ const otherJob=assign(j,pvt,'HUSSEINI','SHEREIQI');
+ assert.equal(step(otherJob,{type:'progress',id:pvt.id,status:'In Progress',notes:'Started'},'HUSSEINI').operations.activities.find(a=>a.id===pvt.id).status,'In Progress','the assignee acts on their own task through the assignment');
+ assert.throws(()=>step(otherJob,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'HUSSEINI'),/not assigned/,'assignment never grants review rights');
  assert.throws(()=>assign(j,pvt,'NASSER','WILFRED'),/not assigned/,'the PVT Supervisor cannot assign');
  j=assign(j,pvt,'NASSER','SHEREIQI');j=step(j,{type:'progress',id:pvt.id,status:'In Progress',notes:'Half done'},'NASSER');
  j=assign(j,act(j,'1.01','PVT'),'AHAD','SHEREIQI');
@@ -141,4 +144,25 @@ test('a test is marked done without uploading a workbook; the team lead checks i
  j=step(j,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'SHEREIQI');
  assert.equal(j.operations.activities.find(x=>x.id===pvt.id).status,'Awaiting QC');
  assert.throws(()=>step(released(),{type:'workbook',id:pvt.id,file:{id:'',name:'x.xlsx',size:0,type:''}},'NASSER'),/not assigned|empty/);
+});
+
+// Owner decision D5 (7–8 Dec): the lists for laboratory work offer every eligible employee, not only the team.
+test('eligible for laboratory work: active staff from any department, never MA001 or a driver; rescheduling keeps the assignee',async()=>{
+ const {assignable,isDriver,assignmentEngineers,labScopeProblems}=await bundle('app/operations-model.ts');
+ const by=id=>employees.find(e=>e.id===id);
+ assert.deepEqual(['MA001','ALI','HUMAID','HUSSEINI','WILFRED','SALIM'].map(id=>assignable(by(id))),[false,false,false,true,true,true],'management = MA001 only; the PVT Manager stays eligible');
+ assert.equal(isDriver({departmentId:'logistics',role:'transport'}),true,'a driver is recognised by department or role');
+ assert.equal(assignable({...by('NASSER'),active:false}),false);
+ const list=assignmentEngineers(actor('SHEREIQI'),'PVT');
+ assert.deepEqual(list.slice(0,2),['NASSER','AHAD'],'the team comes first');
+ for(const id of ['MA001','ALI','HUMAID'])assert.ok(!list.includes(id),id);
+ assert.ok(list.includes('YAQEEN')&&list.includes('HUSSEINI'),'not team-limited');
+ // An assignment made before this rule can still be rescheduled; only a new assignee is checked.
+ let j=released();const pvt=act(j,'1.01','PVT');
+ const legacy={...j,operations:{...j.operations,activities:j.operations.activities.map(a=>a.id===pvt.id?{...a,owner:'HUMAID',status:'Scheduled',start:'2026-10-30',due:'2026-11-01'}:a)}};
+ assert.equal(assign(legacy,act(legacy,'1.01','PVT'),'HUMAID','SHEREIQI').operations.activities.find(a=>a.id===pvt.id).owner,'HUMAID');
+ assert.throws(()=>assign(legacy,act(legacy,'1.01','PVT'),'MA001','SHEREIQI'),/management \(MA001\)/);
+ // A third-party test's internal coordinator follows the same rule when the scope is released.
+ const problems=labScopeProblems(j,[{sampleId:'1.01',destination:'PVT',pvtTests:['Black Oil — DL'],chemicalTests:[],notes:'',excluded:false,exclusionReason:'',execution:{'Black Oil — DL':{by:'Third-party',provider:'Intertek',notes:'',coordinator:'ALI'}}}],{pressure:'1',pressureUnit:'psi',temperature:'1',temperatureUnit:'°C',notes:''},routing,roles,undefined,actor('SALIM'));
+ assert.ok(problems.some(p=>/drivers are not assigned tests/.test(p)),problems.join(' | '));
 });

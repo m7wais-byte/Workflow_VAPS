@@ -13,7 +13,8 @@ import type { Command } from "./operations-model";
 
 export type Me = { accountId: string; employeeId: string; username: string; mustChangePassword: boolean };
 export type Workspace = { me: Me; records: Record<string, string>; revisions: Record<string, number>; jobs: { job: JobRecord; revision: number }[]; jobIndex: { id: string; jobNumber?: string; globalSequence?: number; trash: boolean }[]; activities: unknown[] };
-type Intent = { kind: "operations"; commands: Command[] } | { kind: "trash" | "restore" } | { kind: "save"; base?: JobRecord; commands?: Command[] };
+/** `defer`: a frequent edit (typing, a checklist tick). It is sent after a short pause or when the field loses focus. */
+type Intent = { kind: "operations"; commands: Command[] } | { kind: "trash" | "restore" } | { kind: "save"; base?: JobRecord; commands?: Command[]; defer?: boolean };
 
 export class ApiError extends Error { constructor(public status: number, message: string, public signedOut = false) { super(message); } }
 
@@ -46,9 +47,24 @@ let activities: unknown[] = [];
 const intents = new Map<string, Intent>();
 let queue: Promise<unknown> = Promise.resolve();
 const listeners = new Set<(event: SyncEvent) => void>();
-export type SyncEvent = { type: "job"; job: JobRecord } | { type: "error"; message: string } | { type: "saved" };
+/** What the save indicator shows: nothing yet, changes waiting or on their way, all answered, or a refusal. */
+export type SaveState = "idle" | "saving" | "saved" | "error";
+export type SyncEvent = { type: "job"; job: JobRecord } | { type: "error"; message: string } | { type: "saved" } | { type: "state"; state: SaveState };
 export const onSync = (listener: (event: SyncEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const emit = (event: SyncEvent) => listeners.forEach((l) => l(event));
+
+/** Frequent edits wait this long after the last change before they are sent (one save instead of one per keystroke). */
+export const DEFER_MS = 1500;
+const deferred = new Map<string, { job: JobRecord; timer: ReturnType<typeof setTimeout> }>();
+/** Job saves queued or on their way, per job. A reply is shown only when no newer save of that job is waiting. */
+const jobWrites = new Map<string, number>();
+let pendingWrites = 0;
+let state: SaveState = "idle";
+export const saveState = () => state;
+function refreshState(next?: SaveState) {
+  const value = next ?? (pendingWrites > 0 || deferred.size > 0 ? "saving" : state === "saving" ? "saved" : state);
+  if (value !== state) { state = value; emit({ type: "state", state }); }
+}
 
 /** Job numbers of every job (for job creators), so new numbers never collide with jobs this employee cannot open. */
 export const allJobNumbers = () => jobIndex;
@@ -58,16 +74,73 @@ export const loadedActivities = () => activities;
 let generation = 0;
 function enqueue(work: () => Promise<void>) {
   const mine = generation;
+  pendingWrites++;
+  refreshState();
   // After a refusal every later queued change is dropped: it was based on a version the server did not accept.
   queue = queue.then(() => mine === generation ? work().then(() => emit({ type: "saved" })) : undefined).catch((error: unknown) => {
     generation++;
+    for (const pending of deferred.values()) clearTimeout(pending.timer);
+    deferred.clear();
     const message = error instanceof Error ? error.message : "The change could not be saved.";
+    refreshState("error");
     emit({ type: "error", message: `Not saved: ${message}` });
-  });
+  }).finally(() => { pendingWrites--; if (state !== "error") refreshState(); });
   return queue;
 }
-/** Resolves when every queued change has been answered by the server. */
-export const settled = () => queue.then(() => undefined, () => undefined);
+/** Sends every waiting edit now, then resolves when every queued change has been answered by the server. */
+export const settled = () => { flushSaves(); return queue.then(() => undefined, () => undefined); };
+
+/** Sends the waiting edits of every job now (a pause, a field losing focus, leaving the page, signing out). */
+export function flushSaves() { for (const id of [...deferred.keys()]) flushJob(id); }
+function flushJob(id: string) {
+  const pending = deferred.get(id);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  deferred.delete(id);
+  enqueueJob(pending.job, { kind: "save" });
+}
+function deferJob(job: JobRecord) {
+  const pending = deferred.get(job.id);
+  if (pending) clearTimeout(pending.timer);
+  deferred.set(job.id, { job, timer: setTimeout(() => flushJob(job.id), DEFER_MS) });
+  refreshState();
+}
+/** Waiting or unanswered changes (the page warns before it is closed). */
+export const unsavedChanges = () => deferred.size > 0 || pendingWrites > 0;
+
+function enqueueJob(job: JobRecord, intent: Intent) {
+  const id = job.id;
+  jobWrites.set(id, (jobWrites.get(id) ?? 0) + 1);
+  enqueue(async () => {
+    try {
+      const revision = jobRevisions.get(id) ?? 0, path = encodeURIComponent(id);
+      const result = intent.kind === "operations"
+        ? await api<{ job: JobRecord; revision: number }>(`/api/jobs/${path}/operations`, { method: "POST", json: { commands: intent.commands, revision } })
+        : intent.kind !== "save"
+          ? await api<{ job: JobRecord; revision: number }>(`/api/jobs/${path}/trash`, { method: "POST", json: { mode: intent.kind, revision } })
+          : await api<{ job: JobRecord; revision: number }>(`/api/jobs/${path}`, { method: "PUT", json: { job: intent.base || job, revision, ...(intent.commands ? { commands: intent.commands } : {}) } });
+      jobRevisions.set(result.job.id, result.revision);
+      // A newer version of this job is still waiting to be sent: the screen already shows it, and showing this older
+      // reply would bring back an earlier state (a completed stage shown as in progress) until the next reply.
+      const newer = (jobWrites.get(id) ?? 1) > 1 || deferred.has(id);
+      if (!newer) jobs = jobs.map((j) => j.id === result.job.id ? result.job : j);
+      if (!newer) emit({ type: "job", job: result.job });
+    } finally { jobWrites.set(id, Math.max(0, (jobWrites.get(id) ?? 1) - 1)); }
+  });
+}
+
+const nonText = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "image", "hidden"]);
+let listening = false;
+/** Leaving a field, hiding or closing the page sends waiting edits; closing with unsent changes asks first. */
+function listen() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  // Text entry only: a checkbox or a list choice keeps waiting, so several ticks in a row are sent as one save.
+  window.addEventListener("focusout", (event) => { if (event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLInputElement && !nonText.has(event.target.type))) flushSaves(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSaves(); });
+  window.addEventListener("pagehide", flushSaves);
+  window.addEventListener("beforeunload", (event) => { if (!unsavedChanges()) return; flushSaves(); event.preventDefault(); event.returnValue = ""; });
+}
 
 /** Declares how the next saved version of a job reaches the server (workflow commands, Trash, or an editor save). */
 export function jobIntent(id: string, intent: Intent) { intents.set(id, intent); }
@@ -85,17 +158,17 @@ function sendJobs(next: JobRecord[]) {
   for (const job of changed) {
     const intent = intents.get(job.id)!;
     intents.delete(job.id);
-    enqueue(async () => {
-      const revision = jobRevisions.get(job.id) ?? 0, id = encodeURIComponent(job.id);
-      const result = intent.kind === "operations"
-        ? await api<{ job: JobRecord; revision: number }>(`/api/jobs/${id}/operations`, { method: "POST", json: { commands: intent.commands, revision } })
-        : intent.kind !== "save"
-          ? await api<{ job: JobRecord; revision: number }>(`/api/jobs/${id}/trash`, { method: "POST", json: { mode: intent.kind, revision } })
-          : await api<{ job: JobRecord; revision: number }>(`/api/jobs/${id}`, { method: "PUT", json: { job: intent.base || job, revision, ...(intent.commands ? { commands: intent.commands } : {}) } });
-      jobRevisions.set(result.job.id, result.revision);
-      jobs = jobs.map((j) => j.id === result.job.id ? result.job : j);
-      emit({ type: "job", job: result.job });
-    });
+    if (intent.kind === "save" && intent.defer && !intent.base && !intent.commands) { deferJob(job); continue; }
+    // Sent now: Complete, Approve, Submit, any workflow action. A plain save is built from the latest local version,
+    // so it already carries the waiting edits; a workflow action or Trash is applied by the server to its stored
+    // version, so the waiting edits are sent first.
+    const pending = deferred.get(job.id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      deferred.delete(job.id);
+      if (intent.kind !== "save") enqueueJob(pending.job, { kind: "save" });
+    }
+    enqueueJob(job, intent);
   }
 }
 
@@ -141,13 +214,24 @@ export async function loadWorkspace(): Promise<Workspace> {
   jobs = data.jobs.map((j) => j.job);
   jobRevisions.clear(); for (const j of data.jobs) jobRevisions.set(j.job.id, j.revision);
   jobIndex = data.jobIndex; activities = data.activities; intents.clear(); signedIn = data.me;
+  dropWaiting();
+  refreshState("idle");
   installBrowserStore(store);
+  listen();
   return data;
+}
+
+/** Forgets edits that were not sent (the workspace now shows the saved records instead). */
+function dropWaiting() {
+  for (const pending of deferred.values()) clearTimeout(pending.timer);
+  deferred.clear(); jobWrites.clear();
 }
 
 export function clearWorkspace() {
   generation++;
   records = new Map(); revisions = new Map(); jobs = []; jobRevisions.clear(); jobIndex = []; activities = []; intents.clear(); signedIn = null;
+  dropWaiting();
+  refreshState("idle");
   installBrowserStore(null);
 }
 
@@ -155,14 +239,15 @@ export function clearWorkspace() {
 /** Which job a file belongs to and what it is; the server picks its OneDrive folder from that (OneDrive pilot). */
 export type UploadTarget = { jobId: string; purpose: FilePurpose };
 export type CopyResult = { status: "off" | "ok" | "error" | "queued"; message?: string; name?: string; renamed?: boolean; savedInVaps?: boolean };
-/** Sent after each job upload so the job's OneDrive panel can say what happened (`vaps-file-copy` window event). */
-export type CopyUpload = { jobId: string; name: string; purpose: FilePurpose; copy: CopyResult };
+/** Sent after each job upload so the job's OneDrive panel can say what happened and read the copy state again (`vaps-file-copy` window event). */
+export type CopyUpload = { jobId: string; name: string; purpose: FilePurpose; /** Absent when the server did not report a copy; the panel still re-reads. */copy?: CopyResult };
 export async function uploadToServer(file: File, anyType: boolean, target?: UploadTarget) {
   const form = new FormData(); form.set("file", file); if (anyType) form.set("anyType", "1");
   if (target) { form.set("jobId", target.jobId); form.set("purpose", target.purpose); }
   const { id, name, size, type, copy } = await api<{ id: string; name: string; size: number; type: string; copy?: CopyResult }>("/api/files", { method: "POST", body: form });
-  // The OneDrive copy is secondary: the VAPS Central upload already succeeded. The job panel reports the copy.
-  if (target && copy && typeof window !== "undefined") window.dispatchEvent(new CustomEvent<CopyUpload>("vaps-file-copy", { detail: { jobId: target.jobId, name, purpose: target.purpose, copy } }));
+  // The OneDrive copy is secondary: the VAPS Central upload already succeeded. The job panel reports the copy, and re-reads
+  // after every job upload, also when no copy result came back (finding of 3 Dec: the count lagged behind the uploads).
+  if (target && typeof window !== "undefined") window.dispatchEvent(new CustomEvent<CopyUpload>("vaps-file-copy", { detail: { jobId: target.jobId, name, purpose: target.purpose, copy } }));
   return { id, name, size, type };
 }
 /** Fetches a file the server releases to this employee. The server decides which files are restricted workbooks. */

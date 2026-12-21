@@ -210,6 +210,9 @@ export function checkJobSave(ctx: Context, actor: Actor, stored: JobRecord | und
     if (stored.trash) throw fail(409, "This job is in Trash. Restore it before making changes.");
     for (const field of immutableFields) if (!same(stored[field], proposed[field])) throw fail(400, "The job's identity fields cannot be changed.");
     if (!same(stored.operations, proposed.operations) || !same(stored.trash, proposed.trash)) throw fail(400, "Workflow records change only through workflow actions. Refresh the job and retry.");
+    // A completed Sampling Preparation is locked; a late or stale save never takes it back (finding F1, 1 Dec).
+    const prep = (j: JobRecord) => j.stages?.find((s) => s.name === "Sampling Preparation")?.status;
+    if (prep(stored) === "Completed" && prep(proposed) !== "Completed") throw fail(409, "Sampling Preparation is already completed and locked.");
     if (!canOpenJob(stored, actor)) throw fail(403, noJobAccessMessage);
     if (isDraft(stored) && !hasAccess(actor, "createJob")) throw fail(403, "You are not authorized to edit draft jobs.");
     const changed = (k: keyof JobRecord) => !same(stored[k], proposed[k]);

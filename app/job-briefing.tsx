@@ -12,6 +12,20 @@ import { DateInput } from "./uk-date";
 
 type Props = { job: JobRecord; actor: Actor; onCommand: (c: Command) => void; onStarted: () => void };
 
+/**
+ * The briefing's state badge (finding of 3 Dec: a completed job still showed "Started · in progress").
+ * Reopened: the final report was approved, then additional work was requested, so the job is open again.
+ */
+export function briefingState(job: JobRecord): { label: string; tone: "st-completed" | "st-in-progress" | "st-not-started"; line: string } {
+  const o = operationsFor(job);
+  if (jobFinished(job)) return issuePending(job)
+    ? { label: "Completed · report not issued", tone: "st-completed", line: "The job is completed. The final report is approved and waits to be issued to the client." }
+    : { label: "Completed", tone: "st-completed", line: "The job is completed." };
+  if (o.finalReports.some((r) => r.status === "Approved")) return { label: "Reopened · additional work", tone: "st-in-progress", line: "The job was completed and is open again for additional work." };
+  if (samplingStarted(job)) return { label: "Started · in progress", tone: "st-in-progress", line: samplingApproved(job) ? "Sampling is completed and the sampling report is approved." : "Sampling work is in progress." };
+  return { label: "Not started", tone: "st-not-started", line: "" };
+}
+
 export function JobBriefing({ job, actor, onCommand, onStarted }: Props) {
   const [error, setError] = useState("");
   const o = operationsFor(job), me = actor.id, name = (id?: string) => actor.employees.find((e) => e.id === id)?.name || "Not assigned";
@@ -21,13 +35,14 @@ export function JobBriefing({ job, actor, onCommand, onStarted }: Props) {
   const plan = legacyPlan(job);
   const wells = job.wellMode === "multiple" ? (job.wells || []).filter(Boolean).join(", ") : job.well;
   const accountable = me === lead, viewOnly = team.includes(me) && !workers.includes(me);
+  const state = briefingState(job);
   const start = () => { try { onCommand({ type: "start-job" }); setError(""); onStarted(); } catch (e) { setError((e as Error).message); } };
   const box = (label: string, value?: string, full = false) => <div className={full ? "full-field" : undefined}><dt>{label}</dt><dd className={full ? "instructions-text" : undefined}>{value || "Not recorded"}</dd></div>;
   return <section className={"panel ops-panel job-briefing" + (started ? " is-started" : " is-new")} id="job-briefing" aria-labelledby="job-briefing-title">
     <div className="job-briefing-head">
       <div><span className="eyebrow">JOB BRIEFING</span><h2 id="job-briefing-title">{job.jobNumber} · {job.clientName}</h2>
-        <p>{started ? <>Started{o.samplingStart ? <> by <strong>{name(o.samplingStart.by)}</strong> on {ukDateTime(o.samplingStart.at)}</> : ""}. {samplingApproved(job) ? "Sampling is completed and the sampling report is approved." : "Sampling work is in progress."}</> : <>Sent to Sampling by <strong>{name(o.dispatchedBy)}</strong> on {ukDateTime(o.dispatchedAt)}. Waiting for <strong>{name(lead)}</strong> to start the job.</>}</p></div>
-      <span className={"section-state " + (started ? "st-in-progress" : "st-not-started")}>{started ? "Started · in progress" : "Not started"}</span>
+        <p>{started ? <>Started{o.samplingStart ? <> by <strong>{name(o.samplingStart.by)}</strong> on {ukDateTime(o.samplingStart.at)}</> : ""}. {state.line}</> : <>Sent to Sampling by <strong>{name(o.dispatchedBy)}</strong> on {ukDateTime(o.dispatchedAt)}. Waiting for <strong>{name(lead)}</strong> to start the job.</>}</p></div>
+      <span className={"section-state " + state.tone}>{state.label}</span>
     </div>
     {(() => { const grid = <dl className="review-grid briefing-grid">
       {box("Field / well", [job.fieldArea, wells].filter(Boolean).join(" · "))}

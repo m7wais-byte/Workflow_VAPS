@@ -65,3 +65,19 @@ test('additional work completes a new final report approval without erasing the 
  assert.ok(latest(j.operations.finalReports).version>original.version);
  assert.equal(latest(j.operations.finalReports).approvedBy,'WILFRED');
 });
+
+// Finding of 3 Dec: the job briefing still said "Started · in progress" on a completed job.
+test('the job briefing badge follows the job: not started, in progress, completed (issued or not), reopened for more work',async()=>{
+ const out=await build({entryPoints:['app/job-briefing.tsx'],bundle:true,write:false,format:'esm',platform:'node',logLevel:'silent',jsx:'automatic'});
+ const {briefingState}=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'));
+ let j=dispatch(fixture());
+ assert.equal(briefingState(j).label,'Not started');
+ j=step(j,{type:'start-job'},'MOHSIN');assert.equal(briefingState(j).label,'Started · in progress');
+ j=execute(scope(sampling(j)));
+ j=step(j,{type:'report-draft',kind:'final',text:'Final job report',checker:'SHEREIQI',file:finalFile},'SHEREIQI');j=step(j,{type:'report-action',kind:'final',action:'submit',comments:''},'SHEREIQI');
+ assert.equal(briefingState(j).label,'Started · in progress','submitted, not approved');
+ j=step(j,{type:'report-action',kind:'final',action:'approve',comments:''},'WILFRED');
+ const done=briefingState(j);assert.match(done.label,/^Completed/);assert.equal(done.tone,'st-completed');
+ j=step(j,{type:'request-addition',title:'Additional viscosity',reason:'Review identified more work'},'SHEREIQI');
+ assert.deepEqual(briefingState(j),{label:'Reopened · additional work',tone:'st-in-progress',line:'The job was completed and is open again for additional work.'});
+});
