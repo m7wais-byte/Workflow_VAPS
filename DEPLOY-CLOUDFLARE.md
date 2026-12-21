@@ -96,7 +96,7 @@ Turnstile is on only while both values exist. To switch it off (for example if s
 
 ### Staff address: central.vapsgateway.com
 The domain `vapsgateway.com` is on this Cloudflare account. `central.vapsgateway.com` serves the same Worker as the workers.dev address. Follow this order, so the address is never reachable without Access:
-1. **Access first.** In *Zero Trust → Access controls → Applications* create a **Self-hosted** application with the public hostname `central` . `vapsgateway.com`, the existing policy **VAPS pilot testers** and a 24-hour session. The workers.dev Access application covers only the workers.dev addresses, not custom domains.
+1. **Access first.** In *Zero Trust → Access controls → Applications* create a **Self-hosted** application with the public hostname `central.vapsgateway.com` (subdomain `central`, domain `vapsgateway.com`), the existing policy **VAPS pilot testers** and a 24-hour session. The workers.dev Access application covers only the workers.dev addresses, not custom domains.
 2. **Custom domain.** Go to *Workers & Pages → vaps-workflow-test → Domains → Add Domain*, choose `vapsgateway.com`, subdomain `central`, *Production*. Cloudflare creates the DNS record and the certificate.
    - Check: `curl -sI https://central.vapsgateway.com/` must answer `302` to a `cloudflareaccess.com` sign-in. If it answers `200`, remove the domain at once.
 3. **Turnstile.** Add `central.vapsgateway.com` to the widget's hostnames. Without it the security check fails on that address.
