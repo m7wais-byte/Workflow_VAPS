@@ -58,6 +58,24 @@ const directReasons: AccessReason[] = ['Job coordinator', 'Sampling team', 'Driv
 
 export const canOpenJob = (job: JobRecord, actor: Actor, workJobIds?: Set<string>) => jobAccessReasons(job, actor, workJobIds).length > 0;
 
+/**
+ * Files of a laboratory test (owner decisions of 6 Dec). Workbooks are kept outside VAPS Central, so a workbook file
+ * uploaded before that change opens for the Administrator only. Third-party results open for the job's participants
+ * (named on the job or linked to it by an assignment or duty) and the Administrator; the company overview alone is not
+ * enough. `undefined`: the file is not a laboratory test file (sampling and final report documents keep job access).
+ * The server applies the same rule before releasing any bytes (server/files.ts).
+ */
+export function labFileAccess(job: JobRecord, actor: Actor, fileId: string): { allowed: boolean; external: boolean } | undefined {
+  const a = operationsFor(job).activities.find((x) => (x.files || []).some((f) => f.id === fileId));
+  if (!a) return undefined;
+  const external = !!a.external;
+  if (actor.id === administratorId) return { allowed: true, external };
+  return { allowed: external && jobAccessReasons(job, actor).some((r) => r !== 'Company overview'), external };
+}
+export const labFileDenied = (external: boolean) => external
+  ? 'Third-party results open only for the people working on this job and the Administrator.'
+  : 'Workbooks are kept outside VAPS Central. This file was uploaded before that change; only the Administrator (MA001) can open it.';
+
 /** Job IDs present anywhere in this employee's work items. */
 export function jobsInWork(work: Pick<ReturnType<typeof workItems>, 'actions' | 'waiting' | 'upcoming' | 'alerts'>): Set<string> {
   return new Set([...work.actions, ...work.waiting, ...work.upcoming, ...work.alerts].map((i) => i.jobId));

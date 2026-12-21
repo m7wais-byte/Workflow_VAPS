@@ -50,7 +50,6 @@ export async function buildDemoJobs(storeFile: StoreFile, today = new Date()): P
  const demoRoles = { ...defaultResponsibilities, ...demoConfiguration.roles };
  const demoTeams = demoConfiguration.teams;
  const run = (j: JobRecord, by: string, command: Command, at: string) => applyOperation(j, command, { id: by, employees, policy, roles: demoRoles, teams: demoTeams, routing: demoConfiguration.routing }, at);
- const workbook = (title: string, sampleId: string, v = 1) => storeFile(`DEMO ${title} ${sampleId} v${v}.csv`, `DEMO workbook,fictional data\nActivity,${title}\nSample,${sampleId}\nVersion,${v}\n`);
  const gSheet = await storeFile('DEMO G-sheet.csv', 'DEMO G-sheet,fictional data\n');
  /** The data review is confirmed first (backup engineer, or the accountable engineer on a job with no backup); the report then goes with its G-sheet file to the approver, whose approval publishes it. */
  const samplingReport = (j: JobRecord, engineer: string, tick: () => string, upTo: 'data-submitted' | 'report-approved') => {
@@ -71,9 +70,9 @@ export async function buildDemoJobs(storeFile: StoreFile, today = new Date()): P
  /** Workbook submitted, team-lead approved and QC approved. */
  async function complete(j: JobRecord, id: string, tick: () => string) {
   const a = acts(j).find(x => x.id === id)!;
-  j = run(j, a.owner, { type: 'workbook', id, file: await workbook(a.title, a.sampleId), notes: 'Workbook submitted.' }, tick());
-  j = run(j, a.stream === 'PVT' ? 'SHEREIQI' : 'BAHRI', { type: 'lead-review', id, decision: 'approve', target: '', comments: '' }, tick());
-  return run(j, 'WILFRED', { type: 'qc-review', id, decision: 'approve', target: '', comments: '' }, tick());
+  j = run(j, a.owner, { type: 'workbook', id, notes: 'Workbook updated.' }, tick());
+  j = run(j, a.stream === 'PVT' ? 'SHEREIQI' : 'BAHRI', { type: 'lead-review', id, decision: 'approve', target: '', comments: '', reviewed: true }, tick());
+  return run(j, 'WILFRED', { type: 'qc-review', id, decision: 'approve', target: '', comments: '', reviewed: true }, tick());
  }
 
  // 1 · Sampling in progress: dispatched to Mohsin (accountable) with Ahmed Al Husseini supporting; one of two sheets complete.
@@ -111,13 +110,13 @@ export async function buildDemoJobs(storeFile: StoreFile, today = new Date()): P
  j3 = assign(j3, find(j3, '1.01', 'Black Oil — DL').id, 'NASSER', 3, 6, t, undefined, 'bo-sys-7');
  j3 = assign(j3, find(j3, '1.02', 'Others — Water Analysis', 'Chemical').id, 'YAQEEN', -1, 2, t);
  for (const a of v1.slice(0, 5)) j3 = await complete(j3, a.id, t);
- j3 = run(j3, 'NASSER', { type: 'workbook', id: v1[5].id, file: await workbook(v1[5].title, '1.01'), notes: 'Charging complete.' }, t());
+ j3 = run(j3, 'NASSER', { type: 'workbook', id: v1[5].id, notes: 'Charging complete.' }, t());
  j3 = run(j3, 'NASSER', { type: 'progress', id: v1[6].id, status: 'In Progress', notes: 'Flash started.' }, t());
  for (const a of v2.slice(0, 3)) j3 = await complete(j3, a.id, t);
- j3 = run(j3, 'RANJITH', { type: 'workbook', id: v2[3].id, file: await workbook(v2[3].title, '1.02'), notes: 'Water check done.' }, t());
+ j3 = run(j3, 'RANJITH', { type: 'workbook', id: v2[3].id, notes: 'Water check done.' }, t());
  j3 = run(j3, 'SHEREIQI', { type: 'lead-review', id: v2[3].id, decision: 'return', target: 'Sheet "Readings", row 4', comments: 'Record the water volume in cm³ and attach the photo reference.' }, t());
- j3 = run(j3, 'RANJITH', { type: 'workbook', id: v2[4].id, file: await workbook(v2[4].title, '1.02'), notes: 'Agitation complete.' }, t());
- j3 = run(j3, 'SHEREIQI', { type: 'lead-review', id: v2[4].id, decision: 'approve', target: '', comments: '' }, t());
+ j3 = run(j3, 'RANJITH', { type: 'workbook', id: v2[4].id, notes: 'Agitation complete.' }, t());
+ j3 = run(j3, 'SHEREIQI', { type: 'lead-review', id: v2[4].id, decision: 'approve', target: '', comments: '', reviewed: true }, t());
  j3 = run(j3, 'YAQEEN', { type: 'progress', id: find(j3, '1.02', 'Others — Water Analysis', 'Chemical').id, status: 'In Progress', notes: 'Sub-sample taken.' }, t());
 
  // 4 · Completed (PVT DL + Chemical Water Analysis, final report approved and issued to the client), then Validation added later as additional work.

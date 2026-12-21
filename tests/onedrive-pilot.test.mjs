@@ -128,13 +128,15 @@ test('first successful save: Workflow VAPS creates <Job ID>/Sampling and <Job ID
   assert.match((await jobCopy()).job.folderUrl, /VAPS OneDrive Pilot\/OM-P-26-902$/);
 });
 
-test('a sample G-sheet and lab workbook uploaded through the app reach Sampling and Lab', async () => {
+test('a sample G-sheet and third-party lab results uploaded through the app reach Sampling and Lab; a lab workbook upload is refused', async () => {
   const gs = await upload('G-sheet.csv', 'sampling-sheet', 'sample G-sheet v1'); allReplies.push(gs);
   assert.equal(gs.status, 201); assert.deepEqual(gs.data.copy, { status: 'ok', name: 'G-sheet.csv', renamed: false, savedInVaps: true });
-  const wb = await upload('PVT-workbook.csv', 'lab-workbook', 'sample lab workbook');
+  const wb = await upload('PVT-results.csv', 'external-results', 'sample lab results');
   assert.equal(wb.data.copy.status, 'ok');
   assert.deepEqual(inFolder(id + '/Sampling'), ['G-sheet.csv']);
-  assert.deepEqual(inFolder(id + '/Lab'), ['PVT-workbook.csv']);
+  assert.deepEqual(inFolder(id + '/Lab'), ['PVT-results.csv']);
+  const refused = await upload('PVT-workbook.csv', 'lab-workbook');
+  assert.equal(refused.status, 400); assert.match(refused.data.error, /Workbooks are kept outside VAPS Central/);
   assert.equal(byPath(id + '/Sampling/G-sheet.csv').content, 'sample G-sheet v1');
   assert.deepEqual(Object.keys(gs.data).filter((k) => k !== 'copy').sort(), ['id', 'name', 'size', 'type'], 'the job file reference is unchanged');
 });
@@ -150,7 +152,7 @@ test('Connect pressed again while connected: a new sign-in code is issued and th
 test('access token expired: the stored refresh token is used and the rotated one is stored again, encrypted', async () => {
   const before = (await DB.prepare("SELECT sealed FROM onedrive_auth WHERE id = 'default'").first()).sealed;
   api.resetOneDriveCache();
-  const up = await upload('After-refresh.csv', 'lab-workbook');
+  const up = await upload('After-refresh.csv', 'external-results');
   assert.deepEqual(up.data.copy, { status: 'ok', name: 'After-refresh.csv', renamed: false, savedInVaps: true });
   const row = await DB.prepare("SELECT status, sealed FROM onedrive_auth WHERE id = 'default'").first();
   assert.equal(row.status, 'connected'); assert.notEqual(row.sealed, before, 'rotated refresh token stored');
@@ -176,7 +178,7 @@ test('two files with the same name: both are preserved; the job shows the name O
 
 test('OneDrive unavailable: the original stays saved in Workflow VAPS, the job shows the failed copy, MA001 retries', async () => {
   ms.down = true;
-  const up = await upload('Lab-results.csv', 'lab-workbook');
+  const up = await upload('Lab-results.csv', 'external-results');
   assert.equal(up.status, 201, 'stored in Workflow VAPS');
   assert.deepEqual([up.data.copy.status, up.data.copy.savedInVaps], ['error', true]); assert.match(up.data.copy.message, /OneDrive/);
   const failed = (await jobCopy()).files.find((f) => f.id === up.data.id);
@@ -187,7 +189,7 @@ test('OneDrive unavailable: the original stays saved in Workflow VAPS, the job s
   const retry = await admin({ action: 'retry', jobId: id });
   assert.equal(retry.data.copy.status, 'ok');
   assert.equal(retry.data.files.find((f) => f.id === up.data.id).status, 'ok');
-  assert.deepEqual(inFolder(id + '/Lab'), ['After-refresh.csv', 'Lab-results.csv', 'PVT-workbook.csv']);
+  assert.deepEqual(inFolder(id + '/Lab'), ['After-refresh.csv', 'Lab-results.csv', 'PVT-results.csv']);
 });
 
 test('lost bookkeeping: existing folders are found and reused, not duplicated', async () => {
@@ -209,7 +211,7 @@ test('job folder deleted in OneDrive: the next copy re-creates <Job ID>/Sampling
 
 test('sign-in revoked: copies fail with "not connected", originals stay in Workflow VAPS; reconnecting resumes', async () => {
   ms.refresh.clear(); ms.access.clear(); api.resetOneDriveCache();
-  const up = await upload('After-revoke.csv', 'lab-workbook');
+  const up = await upload('After-revoke.csv', 'external-results');
   assert.equal(up.status, 201); assert.match(up.data.copy.message, /not connected/);
   assert.equal((await call('admin', 'GET', '/', { cookie: ma })).data.status, 'expired');
   assert.equal((await DB.prepare("SELECT sealed FROM onedrive_auth").first()).sealed, null, 'the dead token is removed');
@@ -232,10 +234,11 @@ test('every upload point in the app names its job and the right purpose', async 
   const fs = await import('node:fs');
   const src = ['app/operations-workspace.tsx', 'app/lab-planning.tsx'].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
   const calls = [...src.matchAll(/storeWorkbook\(([^;]*?)\)(?=;|\))/g)].map((m) => m[1]);
-  assert.equal(calls.length, 4, calls.join('\n'));
+  assert.equal(calls.length, 3, calls.join('\n'));
+  assert.ok(!src.includes("'lab-workbook'"), 'workbooks are kept outside VAPS Central: no lab workbook upload');
   for (const c of calls) assert.match(c, /jobId: ?job\.id/, c);
   assert.ok(calls.some((c) => c.includes("kind==='sampling'?'sampling-sheet':'final-report'")));
-  for (const p of ['lab-workbook', 'external-results', 'sampling-report']) assert.ok(calls.some((c) => c.includes(`'${p}'`)), p);
+  for (const p of ['external-results', 'sampling-report']) assert.ok(calls.some((c) => c.includes(`'${p}'`)), p);
 });
 
 /* ---------- Reliability fixes (review of PR #68: O1, O2, O3, O4, O6, O9) ---------- */
@@ -244,7 +247,7 @@ const connectAgain = async () => { ms.approved = true; await admin({ action: 'co
 
 test('O1: a Retry and a save at the same moment copy a failed file once (no "name 1" duplicate)', async () => {
   ms.down = true;
-  const up = await upload('Concurrent.csv', 'lab-workbook');
+  const up = await upload('Concurrent.csv', 'external-results');
   ms.down = false;
   await Promise.all([admin({ action: 'retry', jobId: id }), save({ ...sampleJob, description: 'Concurrent save.' })]);
   await api.settleBackground();
@@ -286,7 +289,7 @@ test('O4: disconnecting stops copies everywhere at once, even where an access to
 test('O3: a slow OneDrive does not hold the upload: the reply says "queued" and the copy finishes afterwards', async () => {
   ms.delayMs = 3500;
   const started = Date.now();
-  const up = await upload('Slow.csv', 'lab-workbook');
+  const up = await upload('Slow.csv', 'external-results');
   const waited = Date.now() - started;
   ms.delayMs = 0;
   assert.equal(up.status, 201); assert.equal(up.data.copy.status, 'queued');
@@ -320,7 +323,7 @@ test('not configured: Workflow VAPS works as before and no Microsoft service is 
   for (const k of Object.keys(ENV)) delete globalThis.__vapsTestEnv[k];
   const calls = ms.calls.length;
   assert.deepEqual((await save({ ...sampleJob, description: 'Pilot off.' })).data.copy, { status: 'off' });
-  assert.equal((await upload('off.csv', 'lab-workbook')).data.copy.status, 'off');
+  assert.equal((await upload('off.csv', 'external-results')).data.copy.status, 'off');
   assert.equal((await jobCopy()).configured, false, 'the job panel stays hidden');
   assert.equal(ms.calls.length, calls);
 });

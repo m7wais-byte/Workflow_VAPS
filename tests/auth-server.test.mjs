@@ -257,7 +257,7 @@ test('workflow: laboratory, QC and final approval follow the configured duties o
   const job3 = await get('WILFRED', 'OM-X-26-003');
   const awaitingQc = job3.job.operations.activities.find((a) => a.status === 'Awaiting QC');
   assert.ok(awaitingQc, 'demo job 3 has a workbook awaiting QC');
-  const qc = { type: 'qc-review', id: awaitingQc.id, decision: 'approve', target: '', comments: '' };
+  const qc = { type: 'qc-review', id: awaitingQc.id, decision: 'approve', target: '', comments: '', reviewed: true };
   const byLead = await run('SHEREIQI', 'OM-X-26-003', [qc]);
   assert.equal(byLead.status, 403, 'only the QC reviewer approves QC');
   const byQc = await run('WILFRED', 'OM-X-26-003', [qc]);
@@ -292,20 +292,34 @@ test('sampling data: the assigned engineer edits sampling records; job details s
   assert.equal((await call('job', 'PUT', '/api/jobs/OM-X-26-001', { cookie: husseini, params: { id: 'OM-X-26-001' }, json: { job: backup, revision: saved.data.revision } })).status, 403, 'a backup without work access views only');
 });
 
-test('files: workbooks are released only to employees with job access and the workbook permission', async () => {
+test('files: an upload stays with its uploader; laboratory test files follow the owner rules (workbooks out, results for participants)', async () => {
   const nasser = await signIn('NASSER');
   const form = new FormData(); form.set('file', new File(['a,b\n1,2'], 'DL.csv', { type: 'text/csv' }));
   const up = await call('files', 'POST', '/api/files', { cookie: nasser, body: form });
   assert.equal(up.status, 201, JSON.stringify(up.data));
   assert.equal((await call('file', 'GET', '/api/files/' + up.data.id, { cookie: nasser, params: { id: up.data.id } })).status, 200, 'the uploader can check an unattached upload');
   assert.equal((await call('file', 'GET', '/api/files/' + up.data.id, { cookie: await signIn('YAQEEN'), params: { id: up.data.id } })).status, 403);
-  // An attached laboratory workbook needs the View workbook permission (Ahmed Al Shereiqi by default), not just job access.
-  const job3 = (await call('workspace', 'GET', '/api/workspace', { cookie: await signIn('WILFRED') })).data.jobs.find((j) => j.job.id === 'OM-X-26-003').job;
-  const workbook = job3.operations.activities.flatMap((a) => a.files).find((f) => f.id && f.name);
-  await FILES.put(workbook.id, 'demo'); await DB.prepare('INSERT OR IGNORE INTO files (id, name, size, type, uploaded_by, uploaded_at) VALUES (?, ?, 4, ?, ?, ?)').bind(workbook.id, workbook.name, 'text/plain', 'NASSER', now.toISOString()).run();
-  assert.equal((await call('file', 'GET', '/api/files/' + workbook.id, { cookie: await signIn('WILFRED'), params: { id: workbook.id } })).status, 403, 'no View workbook permission');
-  const lead = await call('file', 'GET', '/api/files/' + workbook.id, { cookie: await signIn('SHEREIQI'), params: { id: workbook.id } });
-  assert.equal(lead.status, 200); assert.equal(lead.headers.get('Cache-Control'), 'private, no-store');
+  // Job 3: one test keeps a workbook file uploaded before workbooks left the system; another is third-party work with its results file.
+  const row = await DB.prepare("SELECT payload FROM jobs WHERE id = 'OM-X-26-003'").first();
+  const job = JSON.parse(row.payload);
+  const stamp = { version: 1, submittedBy: 'NASSER', submittedAt: now.toISOString(), status: 'Available', comments: '' };
+  const legacy = { id: crypto.randomUUID(), name: 'Old DL.csv', size: 4, type: 'text/csv', ...stamp };
+  const results = { id: crypto.randomUUID(), name: 'Intertek results.csv', size: 4, type: 'text/csv', ...stamp };
+  const [first, second] = job.operations.activities.filter((a) => a.stream === 'PVT');
+  first.files = [...first.files, { ...legacy, version: first.files.length + 1 }];
+  second.external = { provider: 'Intertek', notes: '', expectedReturn: '' }; second.files = [...second.files, { ...results, version: second.files.length + 1 }];
+  await DB.prepare("UPDATE jobs SET payload = ?, revision = revision + 1 WHERE id = 'OM-X-26-003'").bind(JSON.stringify(job)).run();
+  for (const f of [legacy, results]) { await FILES.put(f.id, 'demo'); await DB.prepare('INSERT OR IGNORE INTO files (id, name, size, type, uploaded_by, uploaded_at) VALUES (?, ?, 4, ?, ?, ?)').bind(f.id, f.name, 'text/plain', 'NASSER', now.toISOString()).run(); }
+  const get = async (who, f) => call('file', 'GET', '/api/files/' + f.id, { cookie: await signIn(who), params: { id: f.id } });
+  const old = await get('SHEREIQI', legacy);
+  assert.equal(old.status, 403); assert.match(old.data.error, /Workbooks are kept outside VAPS Central.*only the Administrator/);
+  assert.equal((await get('MA001', legacy)).status, 200, 'MA001 keeps access to a workbook file from before');
+  const lead = await get('SHEREIQI', results);
+  assert.equal(lead.status, 200, 'the team lead reviews the results'); assert.equal(lead.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal((await get('WILFRED', results)).status, 200, 'QC reviews them too');
+  assert.equal((await get('MA001', results)).status, 200);
+  assert.equal((await get('YAQEEN', results)).status, 200, 'a participant: Chemistry test on this job');
+  assert.equal((await get('HUSSEINI', results)).status, 403, 'not on this job');
 });
 
 test('send to sampling: the coordinator saves and dispatches in one server step; a no-op save changes nothing', async () => {

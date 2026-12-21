@@ -76,10 +76,10 @@ test('assignment: leads assign any department and themselves; the assignee sees 
  const mine=view([j],'HUSSEINI',{policy:restricted});
  assert.ok(mine.actions.some(i=>i.test==='Black Oil — DL'),'a sampling-department employee without laboratory access sees the task');
  j=step(j,{type:'progress',id:dl.id,status:'In Progress',notes:'go'},'HUSSEINI',{policy:restricted});
- j=step(j,{type:'workbook',id:dl.id,file:file('x')},'HUSSEINI',{policy:restricted});
+ j=step(j,{type:'workbook',id:dl.id},'HUSSEINI',{policy:restricted});
  assert.equal(acts(j).find(a=>a.id===dl.id).status,'Workbook Submitted');
  assert.ok(view([j],'BAHRI').actions.some(i=>i.test==='Others — Water Analysis'),'the Chemical lead assigned to themselves sees it');
- assert.throws(()=>step(j,{type:'lead-review',id:dl.id,decision:'approve',target:'',comments:''},'BAHRI'),/not assigned/,'approval stays with the PVT lead');
+ assert.throws(()=>step(j,{type:'lead-review',id:dl.id,decision:'approve',target:'',comments:'',reviewed:true},'BAHRI'),/not assigned/,'approval stays with the PVT lead');
 });
 
 test('Validation: Ahmed assigns each selected step separately; Restoration values become the job conditions',()=>{
@@ -106,26 +106,19 @@ test('overlap: 12 Nov end and 11 Nov start overlap on 11–12 November; own assi
  assert.doesNotThrow(()=>assign(j,vis,'NASSER','2026-11-11','2026-11-14'),'overlap is advisory: the assignment still saves');
 });
 
-test('workbook access: only Ahmed by default; permissions are separate and admin does not get them automatically',()=>{
+test('workbooks are kept outside the system: View / Download workbook are retired; settings saved with them still load and drop them',()=>{
  const ids=employees.map(x=>x.id);const p=readAuthorization(null,ids);
- assert.deepEqual(p.viewWorkbook,['SHEREIQI']);assert.deepEqual(p.downloadWorkbook,['SHEREIQI']);
- assert.equal(allowed(p,'MA001','viewWorkbook'),false);
+ assert.equal('viewWorkbook' in p,false);assert.equal('downloadWorkbook' in p,false);
+ // A record saved before this change (the live settings hold both keys) must still load, or every employee is locked out.
  const saved=readAuthorization(JSON.stringify({...defaultAuthorization(ids),viewWorkbook:['SHEREIQI','BAHRI'],downloadWorkbook:['SHEREIQI']}),ids);
- assert.equal(allowed(saved,'BAHRI','viewWorkbook'),true);assert.equal(allowed(saved,'BAHRI','downloadWorkbook'),false);
- const older=JSON.parse(JSON.stringify(defaultAuthorization(ids)));delete older.viewWorkbook;delete older.downloadWorkbook;
- assert.deepEqual(readAuthorization(JSON.stringify(older),ids).viewWorkbook,['SHEREIQI'],'older saved settings get the default');
+ assert.deepEqual(saved.createJob,defaultAuthorization(ids).createJob);
+ assert.equal(JSON.stringify(saved).includes('Workbook'),false,'the next save drops them');
 });
 
-test('workbook access: the storage layer refuses a direct read without permission, before touching storage',async()=>{
- const session=new Map();globalThis.window.sessionStorage={getItem:k=>session.get(k)??null,setItem:(k,v)=>session.set(k,v)};
- store.delete('vaps-authorization-v1');
- session.set('vaps-demo-session-v1','NASSER');
- assert.equal(wb.canAccessWorkbook('view'),false);assert.equal(wb.canAccessWorkbook('download'),false);
- let touched=false;globalThis.indexedDB={open(){touched=true;throw Error('should not open');}};
- await assert.rejects(()=>wb.downloadWorkbook('any-id','x.csv'),/Download workbook permission/);
- await assert.rejects(()=>wb.openWorkbook('any-id'),/View workbook permission/);
- assert.equal(touched,false,'no file is read for an unauthorised profile');
- session.set('vaps-demo-session-v1','SHEREIQI');
- assert.equal(wb.canAccessWorkbook('view'),true);assert.equal(wb.canAccessWorkbook('download'),true);
- delete globalThis.indexedDB;delete globalThis.window.sessionStorage;
+test('the browser file store reads without a permission gate; access is decided per job by FileLink and the server',async()=>{
+ assert.equal('canAccessWorkbook' in wb,false);
+ let opened=false;globalThis.indexedDB={open(){opened=true;throw Error('stop');}};
+ await assert.rejects(()=>wb.downloadWorkbook('any-id','x.csv'));
+ assert.equal(opened,true,'no permission check before the read');
+ delete globalThis.indexedDB;
 });

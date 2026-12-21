@@ -2,12 +2,14 @@
  * Workbooks and report files: bytes in the R2 bucket (binding FILES), metadata in D1.
  *
  * A file is released only to an employee who may open a job that references it (or who uploaded it and has not yet
- * attached it), and, for workbooks, who holds the View workbook / Download workbook permission.
+ * attached it). Laboratory test files follow app/job-access.ts `labFileAccess`: third-party results for the job's
+ * participants and the Administrator; workbooks uploaded before workbooks left the system for the Administrator only.
  */
 import { fail } from "./http";
 import { audit } from "./auth";
-import { can, loadJobs, visibleJobs, type Context, type Who } from "./workspace";
-import type { Actor } from "../app/operations-model";
+import { loadJobs, visibleJobs, withRecords, type Context, type Who } from "./workspace";
+import { labFileAccess, labFileDenied } from "../app/job-access";
+import { workbooksOutside, type Actor } from "../app/operations-model";
 import { isFilePurpose, type FilePurpose } from "../app/file-routing";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -27,7 +29,8 @@ export function filesBucket(env: Record<string, unknown>): R2Bucket {
 export async function uploadTarget(db: D1Database, ctx: Context, actor: Actor, form: FormData): Promise<{ jobId: string; purpose: FilePurpose } | null> {
   const jobId = form.get("jobId"), purpose = form.get("purpose");
   if (jobId === null && purpose === null) return null;
-  if (typeof jobId !== "string" || !jobId || !isFilePurpose(purpose) || purpose === "scope-of-work") throw fail(400, "The upload must name its job and what the file is (sampling sheet, sampling report, lab workbook, external results or final report).");
+  if (typeof jobId !== "string" || !jobId || !isFilePurpose(purpose) || purpose === "scope-of-work") throw fail(400, "The upload must name its job and what the file is (sampling sheet, sampling report, external results or final report).");
+  if (purpose === "lab-workbook") throw fail(400, workbooksOutside);
   const stored = (await loadJobs(db)).get(jobId);
   if (!stored || !visibleJobs(ctx, actor, new Map([[jobId, stored]])).length) throw fail(stored ? 403 : 404, stored ? "You do not have access to the job this file belongs to." : "Save the job before attaching files to it.");
   return { jobId, purpose };
@@ -45,11 +48,6 @@ export async function uploadFile(db: D1Database, bucket: R2Bucket, who: Who, for
   return { id, name, size: file.size, type };
 }
 
-/**
- * Laboratory workbooks (files of a laboratory activity) are restricted to workbook-permission holders; sampling and
- * final report documents are not. This is decided here from the job records, never from the request.
- */
-const isWorkbook = (jobs: { job: { operations?: { activities?: { files?: { id: string }[] }[] } } }[], id: string) => jobs.some(({ job }) => (job.operations?.activities || []).some((a) => (a.files || []).some((f) => f.id === id)));
 
 export async function readFile(db: D1Database, bucket: R2Bucket, ctx: Context, actor: Actor, who: Who, id: string, mode: "view" | "download") {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw fail(404, "This file is not available.");
@@ -59,10 +57,9 @@ export async function readFile(db: D1Database, bucket: R2Bucket, ctx: Context, a
   const referencing = new Map([...jobs].filter(([, s]) => JSON.stringify(s.job).includes(id)));
   const allowed = referencing.size ? visibleJobs(ctx, actor, referencing).length > 0 : meta.uploaded_by === actor.id;
   if (!allowed) throw fail(403, "You do not have access to the job this file belongs to.");
-  // Not yet attached to a job: a workbook upload stays restricted for anyone but its uploader.
-  const restricted = referencing.size ? isWorkbook([...referencing.values()], id) : false;
-  if (restricted && !can(ctx, actor, mode === "view" ? "viewWorkbook" : "downloadWorkbook"))
-    throw fail(403, mode === "view" ? "You do not have the View workbook permission. Ask an administrator in Settings → Authorization." : "You do not have the Download workbook permission. Ask an administrator in Settings → Authorization.");
+  // A laboratory test file: decided from the job records, never from the request.
+  const lab = withRecords(ctx.values, () => [...referencing.values()].map(({ job }) => labFileAccess(job, actor, id)).filter((x) => x !== undefined));
+  if (lab.length && !lab.some((x) => x.allowed)) throw fail(403, labFileDenied(lab.some((x) => x.external)));
   const object = await bucket.get(id);
   if (!object) throw fail(404, "This file is not available on the server.");
   await audit(db, { ...who, action: mode === "view" ? "file.viewed" : "file.downloaded", target: id });

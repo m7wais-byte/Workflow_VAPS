@@ -39,7 +39,7 @@ test('Ahmed Al Shereiqi is PVT Team Lead; Wilfred keeps supervision and final ap
  let j=scoped();const pvt=j.operations.activities.find(a=>a.stream==='PVT');
  assert.throws(()=>step(j,schedule(pvt),'WILFRED'));assert.throws(()=>step(j,schedule(pvt),'SALIM'));
  j=step(j,schedule(pvt),'SHEREIQI');assert.equal(j.operations.activities.find(a=>a.id===pvt.id).owner,'NASSER');
- j=step(j,{type:'workbook',id:pvt.id,file:{id:'w1',name:'w.xlsx',size:10,type:''}},'NASSER');
+ j=step(j,{type:'workbook',id:pvt.id},'NASSER');
  assert.throws(()=>step(j,{type:'workbook-return',id:pvt.id,comments:'Fix'},'WILFRED'),/team lead/);
  j=step(j,{type:'workbook-return',id:pvt.id,comments:'Fix units on sheet 2'},'SHEREIQI');assert.equal(j.operations.activities.find(a=>a.id===pvt.id).status,'Changes Requested');
  assert.ok(pendingActions(scoped(),actor('SHEREIQI')).some(a=>a.label==='PVT planning'));

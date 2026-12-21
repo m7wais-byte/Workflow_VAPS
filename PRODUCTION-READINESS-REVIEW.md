@@ -138,7 +138,7 @@ Each step leaves the app working. Workflow rules, IDs, duties and reports stay u
   - `POST /api/jobs/:id/commands` runs the existing `applyJobOperation`. It enforces `revision`, writes `operations.history` with the server-side actor and time, and writes an `audit_log` row.
   - Endpoints for the editor saves listed in R4, each repeating the checks currently in `updateCurrentJob`.
   - Settings, directory and client endpoints, gated by the same permissions as today.
-  - Files: `POST` upload to R2, and `GET` stream that checks `viewWorkbook`/`downloadWorkbook` on the server. No public R2 URLs.
+  - Files: `POST` upload to R2, and `GET` stream that checks job access and, for laboratory test files, `labFileAccess` on the server. No public R2 URLs. (Workbook permissions retired 21 Dec.)
 - Client: replace direct `localStorage` reads and writes with fetch calls. Keep `localStorage` only for UI preferences (filters, return-to, "seen" markers). React state and UI components stay as they are.
 - Remove the demo override from the server's view of settings: `withDemoRoles` and `activeDemoSetup` must never apply on the server.
 

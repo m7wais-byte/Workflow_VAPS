@@ -88,15 +88,16 @@ test('import through the Sites API, then each signed-in employee gets the import
   const wil = await signIn('WILFRED');
   const job3 = (await call('workspace', 'GET', '/', { cookie: wil })).data.jobs.find((j) => j.job.operations?.activities.some((a) => a.status === 'Awaiting QC'));
   const pending = job3.job.operations.activities.find((a) => a.status === 'Awaiting QC');
-  const qc = await call('operations', 'POST', '/', { cookie: wil, params: { id: job3.job.id }, json: { commands: [{ type: 'qc-review', id: pending.id, decision: 'approve', target: '', comments: '' }], revision: job3.revision } });
+  const qc = await call('operations', 'POST', '/', { cookie: wil, params: { id: job3.job.id }, json: { commands: [{ type: 'qc-review', id: pending.id, decision: 'approve', target: '', comments: '', reviewed: true }], revision: job3.revision } });
   assert.equal(qc.status, 200, JSON.stringify(qc.data));
 
-  // Workbooks uploaded in the old browser are now served from shared storage under the same IDs.
-  const workbook = pending.files.at(-1);
-  const lead = await call('file', 'GET', '/', { cookie: await signIn('SHEREIQI'), params: { id: workbook.id } });
-  assert.equal(lead.status, 200); assert.equal(lead.data, Buffer.from(files.find((f) => f.id === workbook.id).base64, 'base64').toString());
-  assert.equal((await call('file', 'GET', '/', { cookie: await signIn('YAQEEN'), params: { id: workbook.id } })).status, 403);
-  assert.ok(await FILES.get(workbook.id));
+  // Files uploaded in the old browser (here the G-sheet) are now served from shared storage under the same IDs.
+  // Workbooks are kept outside VAPS Central: the approved test holds "Workbook updated", not a file.
+  assert.equal(pending.files.at(-1).type, 'reference');
+  const gSheet = job3.job.operations.samplingReports.at(-1).file;
+  const lead = await call('file', 'GET', '/', { cookie: await signIn('SHEREIQI'), params: { id: gSheet.id } });
+  assert.equal(lead.status, 200); assert.equal(lead.data, Buffer.from(files.find((f) => f.id === gSheet.id).base64, 'base64').toString());
+  assert.ok(await FILES.get(gSheet.id));
   // Request book entries arrive too.
   assert.equal((await call('requests', 'GET', '/', { cookie: ma })).data.records[0].no, '5931');
 

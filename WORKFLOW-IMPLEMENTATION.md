@@ -297,7 +297,7 @@ Builds on `main` after PR #7 (Restoration requires reservoir conditions at plann
 - **Schedule overlap (advisory):** pickers show the employee's overlapping scheduled work across jobs: job ID, task, scheduled dates and the exact overlap (an existing task ending 12 Nov and a new one starting 11 Nov shows 11–12 November). It refreshes on employee or date change, excludes the assignment being edited, says "Availability not checked" when dates are missing, and never blocks. Laboratory tasks use their planned start/due; sampling and driver assignments have no dates of their own, so they use the job's Job Date → Due Date and are labelled "(job dates)".
 - **Task screen:** one header (job, task, sample/container, status, test due, next action with the main button), **Job details** (reservoir pressure and temperature with units or "Not provided", client, field/well, sampling type, job due, scope notes), non-duplicated instructions, then the work; workbook versions and history are collapsed. When a task is open the job header shrinks to one line. The sampling data review has a "Go to your decision" button; sampling screens show the job due date; "PVT Lab" labels inside the app now read "Laboratory".
 - **Restoration:** reservoir values Ahmed enters when adding Restoration become the job's conditions (shown in Job details); the released scope version keeps its own record. Saved values are prefilled.
-- **Workbook access:** new **View workbook** and **Download workbook** permissions (Authorization), initially Ahmed Al Shereiqi only and not implied by administrator access. Others see "Workbook uploaded"; uploaders still submit. Final report documents are not restricted. `app/workbook-storage.ts` checks the signed-in profile against saved permissions before any file is read and creates the temporary file URL only after that check.
+- **Workbook access (superseded 21 Dec: workbooks are kept outside VAPS Central, see Phase 2 below):** new **View workbook** and **Download workbook** permissions (Authorization), initially Ahmed Al Shereiqi only and not implied by administrator access. Others see "Workbook uploaded"; uploaders still submit. Final report documents are not restricted. `app/workbook-storage.ts` checks the signed-in profile against saved permissions before any file is read and creates the temporary file URL only after that check.
 
 **Infrastructure limit (workbooks):** neither edition has an authenticated file service. GitHub Pages is static and the Sites edition's only API is the job-summary route, which never serves files. Workbooks live in the uploading browser's IndexedDB; there is no file URL to request directly. The check above is a browser-side gate: it stops access through the app, but someone with developer tools on the same browser can read its own storage. Server-enforced access needs a backend file service with real sign-in.
 
@@ -421,4 +421,17 @@ The Sites edition signs each employee in with an individual username and passwor
   - A late answer for an older read is ignored.
 - **Job briefing badge.** Not started · Started · in progress · Completed (or *Completed · report not issued*) · Reopened · additional work.
 - **Laboratory assignment lists.** See *Assignment pickers* above (D5).
+
+## Phase 2 (21 December 2026)
+- **Settings → Eligible for assignment** (MA001 only). Who may be given laboratory work: tests, Validation steps, bulk assign and the internal coordinator of third-party work.
+  - By default every active employee except management (MA001) and drivers (Transport). MA001 can switch anyone on or off, MA001 included.
+  - Only the differences from the default are stored (`vaps-assignment-eligibility-v1`), so employees added later follow the default.
+  - The lists and the server's check for a new assignee read the same saved list. Current assignments are kept.
+- **Workbooks are kept outside VAPS Central** (owner decision, 6 Dec).
+  - The engineer marks the test done: "Workbook updated", with name and time. No file can be attached, and the server refuses a lab-workbook upload.
+  - The team lead and QC tick "I confirm that I reviewed the workbook." (third-party tests: "…the returned results.") before approving. The server refuses an approval without the tick. The job history records the sentence with the reviewer's name and time.
+  - *View workbook* and *Download workbook* are retired. Saved settings that still hold them load as before and drop them on the next save.
+- **Laboratory test files** (`labFileAccess`, app/job-access.ts, applied in the interface and by the server).
+  - Third-party results open for the job's participants (named on the job or linked to it by an assignment or a duty) and MA001. The company overview alone is not enough.
+  - A workbook file uploaded before this change opens for MA001 only.
 
