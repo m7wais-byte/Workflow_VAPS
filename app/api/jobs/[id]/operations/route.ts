@@ -4,7 +4,7 @@ import { readJson, reply } from "../../../../../server/http";
 import { runJobOperations } from "../../../../../server/workspace";
 import { queueJobNotifications, sendQueued } from "../../../../../server/notify";
 import { backgroundResult } from "../../../../../server/background";
-import { syncJob } from "../../../../../server/onedrive";
+import { closingGate, syncJob } from "../../../../../server/onedrive";
 export const dynamic = "force-dynamic";
 const QUEUED = { status: "queued" as const, message: "OneDrive is answering slowly; the copy continues in the background. The job's OneDrive panel shows when it is done." };
 type Context = { params: Promise<{ id: string }> };
@@ -12,7 +12,7 @@ type Context = { params: Promise<{ id: string }> };
 export function POST(request: Request, route: Context) {
   return signedIn(apiEnv(), request, async ({ db, env, ctx, who }) => {
     const { id } = await route.params;
-    const { change, ...saved } = await runJobOperations(db, ctx, who, decodeURIComponent(id), await readJson(request));
+    const { change, ...saved } = await runJobOperations(db, ctx, who, decodeURIComponent(id), await readJson(request), closingGate(env, db, env.FILES, who));
     // Notifications are written to the outbox now; OneDrive copies and sends run after the reply (at most 2 s waited for).
     const prepared = change ? await queueJobNotifications(env, db, ctx, who, change) : [];
     const [copy, mail] = await Promise.all([
