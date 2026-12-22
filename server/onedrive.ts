@@ -18,7 +18,7 @@
 import type { JobRecord } from "../app/page";
 import { audit } from "./auth";
 import { filePurposes, sectionFolder, type FilePurpose, type FileSection } from "../app/file-routing";
-import { operationsFor, type Command } from "../app/operations-model";
+import { isWorkbookReference, operationsFor, type Command } from "../app/operations-model";
 import { fail } from "./http";
 
 export type OneDriveConfig = { tenant: string; clientId: string; parentUrl: string; key: string; expectedAccount: string };
@@ -367,10 +367,10 @@ export async function syncJob(env: Record<string, unknown>, db: D1Database, buck
 /** Commands that close a job for good. Earlier steps never wait for OneDrive (owner decision, 21 Dec). */
 const closingCommands: Command["type"][] = ["client-disposal"];
 
-/** Every file the job record holds, all versions included, with the purpose that decides its folder. An upload that was never attached is not one of them. */
+/** Every file the job record holds, all versions included, with the purpose that decides its folder. An upload that was never attached is not one of them, nor is a test marked done without a file ("checked in place"). */
 function attachedFiles(job: JobRecord) {
   const o = operationsFor(job), out = new Map<string, { name: string; purpose: FilePurpose }>();
-  const add = (f: { id: string; name: string } | undefined, purpose: FilePurpose) => { if (f?.id && !out.has(f.id)) out.set(f.id, { name: f.name, purpose }); };
+  const add = (f: { id: string; name: string; type?: string } | undefined, purpose: FilePurpose) => { if (f?.id && !isWorkbookReference(f) && !out.has(f.id)) out.set(f.id, { name: f.name, purpose }); };
   for (const r of o.samplingReports) add(r.file, "sampling-sheet");
   for (const a of o.activities) for (const f of a.files || []) add(f, a.external ? "external-results" : "lab-workbook");
   for (const r of o.finalReports) add(r.file, "final-report");
