@@ -67,6 +67,7 @@ globalThis.fetch = async (input, init = {}) => {
 const { mf, DB, api, call } = await startSitesApi({
   login: 'app/api/auth/login/route.ts', password: 'app/api/auth/password/route.ts', job: 'app/api/jobs/[id]/route.ts',
   files: 'app/api/files/route.ts', admin: 'app/api/admin/onedrive/route.ts', jobCopy: 'app/api/jobs/[id]/onedrive/route.ts', trash: 'app/api/jobs/[id]/trash/route.ts',
+  operations: 'app/api/jobs/[id]/operations/route.ts',
 }, 'export * as auth from "./server/auth.ts"; export { resetOneDriveCache, oneDriveConfig } from "./server/onedrive.ts"; export { settleBackground } from "./server/background.ts";', ENV);
 
 const cookieOf = (c) => c.split(';')[0];
@@ -319,12 +320,67 @@ test('O6: the account and the VAPS tenant are required; "common" and "organizati
   for (const t of ['common', 'organizations', 'consumers']) assert.equal(api.oneDriveConfig({ ...base, ONEDRIVE_TENANT_ID: t }), null, t);
 });
 
+/** A finished job whose final report is issued: only the client's approval (the closing step) is left. */
+async function issuedJob(jobId, seq, { files = [], report }) {
+  const version = { version: 1, submittedBy: 'SHEREIQI', submittedAt: at, status: 'Available', comments: '', size: 10, type: 'text/csv' };
+  const operations = { version: 1, revision: 1, originalRequest: [], scope: [], conditions: { pressure: '', pressureUnit: 'psi', temperature: '', temperatureUnit: '°C', notes: '' }, samplingReports: [], additions: [], history:[],
+    activities: files.map((f, i) => ({ id: 'a' + i, scopeId: 's' + i, sampleId: 'S1', title: 'GC', stream: 'Chemical', owner: 'NASSER', start: '', due: '', conditions: '', notes: '', status: 'Completed', required: true, files: [{ ...version, ...f }] })),
+    finalReports: [{ version: 1, status: 'Approved', text: 'Report', preparedBy: 'SHEREIQI', preparedAt: at, checker: '', approvedBy: 'WILFRED', approvedAt: at, issuedAt: at, issuedBy: 'SALIM', comments: '', snapshot: '', file: { ...version, ...report } }] };
+  const job = { ...sampleJob, id: jobId, jobNumber: jobId, globalSequence: seq, status: 'Completed', operations };
+  await DB.prepare('INSERT INTO jobs (id, job_number, payload, revision, trashed, updated_by, updated_at) VALUES (?, ?, ?, 1, 0, ?, ?)').bind(jobId, jobId, JSON.stringify(job), 'SALIM', at).run();
+  return { job, run: (commands, revision) => call('operations', 'POST', '/', { cookie: salim, params: { id: jobId }, json: { commands, revision } }),
+    put: (commands, revision) => call('job', 'PUT', '/', { cookie: salim, params: { id: jobId }, json: { job, commands, revision } }),
+    stored: async () => { const r = await DB.prepare('SELECT payload, revision FROM jobs WHERE id = ?').bind(jobId).first(); return { ...JSON.parse(r.payload), revision: r.revision }; } };
+}
+/** Bytes stored in VAPS Central with no OneDrive row, as for a file from before the connection. */
+const storedOnly = async (name) => { const r = await upload(name); assert.equal(r.status, 201); return { id: r.data.id, name }; };
+const close = [{ type: 'client-disposal', note: 'Client approved (test).' }];
+
+test('closing: refused while an attached file is not confirmed on OneDrive; the same step succeeds once OneDrive answers, with no MA001 retry', async () => {
+  await api.settleBackground();
+  // Files from before the OneDrive connection (no row): they are copied at closing, not blocked for ever.
+  const gc = await storedOnly('Close-GC.csv'), report = await storedOnly('Close-final.pdf');
+  const j = await issuedJob('OM-P-26-950', 950, { files: [gc], report });
+  ms.down = true;
+  for (const send of [j.run, j.put]) {
+    const refused = await send(close, 1);
+    assert.equal(refused.status, 422, JSON.stringify(refused.data));
+    assert.match(refused.data.error, /cannot be closed yet: 2 files are not confirmed on OneDrive \(.*Close-GC\.csv.*\)/);
+  }
+  let saved = await j.stored();
+  assert.equal(saved.revision, 1, 'nothing was written'); assert.equal(saved.operations.clientDisposal, undefined);
+  // Ordinary work still saves while OneDrive is down.
+  assert.equal((await call('job', 'PUT', '/', { cookie: salim, params: { id }, json: { job: { ...sampleJob, description: 'Work continues.' }, revision } })).status, 200); revision++;
+  await api.settleBackground();
+  // An upload that was never attached to the job does not count as a required file.
+  await DB.prepare("INSERT INTO onedrive_files (file_id, job_id, purpose, section, source, name, status, updated_at) VALUES ('orphan', 'OM-P-26-950', 'final-report', 'lab', 'upload', 'Orphan.pdf', 'replaced', ?)").bind(at).run();
+  ms.down = false;
+  const done = await j.run(close, 1);
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  saved = await j.stored(); assert.ok(saved.operations.clientDisposal);
+  assert.deepEqual(inFolder('OM-P-26-950/Lab'), ['Close-GC.csv', 'Close-final.pdf']);
+});
+
+test('closing: refused while OneDrive is disconnected and a file is waiting; the command rules are checked before any copy is tried', async () => {
+  const j = await issuedJob('OM-P-26-951', 951, { report: await storedOnly('Close-2.pdf') });
+  await DB.prepare("UPDATE onedrive_auth SET status = 'not-connected', sealed = NULL").run();
+  const refused = await j.run(close, 1);
+  assert.equal(refused.status, 422); assert.match(refused.data.error, /1 file is not confirmed on OneDrive \(Close-2\.pdf\).*not connected/);
+  const copies = ms.calls.length;
+  assert.equal((await j.run([{ type: 'release-cylinders' }], 1)).status, 403, 'the command rules run first');
+  assert.equal(ms.calls.length, copies);
+  await connectAgain();
+  assert.equal((await j.run(close, 1)).status, 200);
+});
+
 test('not configured: Workflow VAPS works as before and no Microsoft service is contacted', async () => {
   for (const k of Object.keys(ENV)) delete globalThis.__vapsTestEnv[k];
   const calls = ms.calls.length;
   assert.deepEqual((await save({ ...sampleJob, description: 'Pilot off.' })).data.copy, { status: 'off' });
   assert.equal((await upload('off.csv', 'external-results')).data.copy.status, 'off');
   assert.equal((await jobCopy()).configured, false, 'the job panel stays hidden');
+  const j = await issuedJob('OM-P-26-952', 952, { report: await storedOnly('Close-3.pdf') });
+  assert.equal((await j.run(close, 1)).status, 200, 'without OneDrive, closing works as before');
   assert.equal(ms.calls.length, calls);
 });
 
