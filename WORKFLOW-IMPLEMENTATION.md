@@ -414,6 +414,9 @@ The Sites edition signs each employee in with an individual username and passwor
   - A completed Sampling Preparation is locked in the editor and on the server (409).
   - The job editor shows *Saving… / All changes saved / Not saved* below the top bar.
 - **GC alert.** A Validation scope alerts each team's lead for that team's steps only. The PVT lead no longer counts GC; the Chemistry lead gets a "Chemistry step in PVT Validation" alert. GC review already went to the Chemistry lead.
+- **Closing waits for OneDrive (owner decision, 21 Dec).**
+  - Recording the client's approval (`client-disposal`) is the step that closes a job. The server refuses it while a file attached to the job is not confirmed on OneDrive (`closingGate`, server/onedrive.ts).
+  - Missing copies are tried again first. Every earlier step, approval and issue included, works without OneDrive.
 - **OneDrive panel.**
   - The count and the badge come from one count.
   - A copy OneDrive has not confirmed counts as in progress.
@@ -432,7 +435,8 @@ The Sites edition signs each employee in with an individual username and passwor
   - The team lead and QC tick "I confirm that I reviewed the workbook." (third-party tests: "…the returned results.") before approving. The server refuses an approval without the tick. The job history records the sentence with the reviewer's name and time.
   - *View workbook* and *Download workbook* are retired. Saved settings that still hold them load as before and drop them on the next save.
 - **Laboratory test files** (`labFileAccess`, app/job-access.ts, applied in the interface and by the server).
-  - Third-party results open for the job's participants (named on the job or linked to it by an assignment or a duty) and MA001. The company overview alone is not enough.
+  - Third-party results open for that test's owner (its internal coordinator), its team lead, the QC reviewer, the final report preparer and approver, and MA001 (owner decision, 21 Dec). Other participation in the job is not enough.
+  - The copy in OneDrive follows OneDrive's own sharing, not this rule. Its folder permissions are checked separately.
   - A workbook file uploaded before this change opens for MA001 only.
 - **Reopen by the team lead** (before the final report is issued).
   - From Lab work, the stream's team lead reopens a test they approved (Awaiting QC or Completed), with a reason.

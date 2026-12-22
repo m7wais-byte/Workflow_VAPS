@@ -2,8 +2,8 @@
  * Workbooks and report files: bytes in the R2 bucket (binding FILES), metadata in D1.
  *
  * A file is released only to an employee who may open a job that references it (or who uploaded it and has not yet
- * attached it). Laboratory test files follow app/job-access.ts `labFileAccess`: third-party results for the job's
- * participants and the Administrator; workbooks uploaded before workbooks left the system for the Administrator only.
+ * attached it). Laboratory test files follow app/job-access.ts `labFileAccess`: third-party results for the
+ * people named on that test's path (coordinator, team lead, QC, report preparer and approver) and the Administrator; workbooks uploaded before workbooks left the system for the Administrator only.
  */
 import { fail } from "./http";
 import { audit } from "./auth";

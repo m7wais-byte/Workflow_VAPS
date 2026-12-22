@@ -124,6 +124,7 @@ export function OneDrivePanel({ jobId, revision }: { jobId: string; /** Changes 
       {status.canManage && status.connected && state !== 'ok' && <button type="button" className="outline-button" disabled={busy} onClick={retry}><RefreshCw size={15} aria-hidden /> {busy ? 'Retrying…' : 'Retry OneDrive copy'}</button>}
     </div>
     {status.job?.status === 'error' && <p className="sp-notice sp-risk">Job folders: {status.job.error} The job itself is saved in VAPS Central.{status.canManage ? '' : ' ' + RETRY_HINT}</p>}
+    {state !== 'ok' && status.files.length > 0 && <p className="rv-hint">Work on the job continues. The client&apos;s approval, which closes the job, is recorded once every file attached to it is confirmed on OneDrive; missing copies are tried again at that moment.</p>}
     {status.files.length ? <div className="client-table-wrap"><table className="client-table sp-table"><thead><tr><th>File</th><th>Type</th><th>Folder</th><th>OneDrive</th><th>Details</th></tr></thead><tbody>
       {status.files.map((f) => <tr key={f.id}><th scope="row">{f.name}<small>{ukDateTime(f.updatedAt)}</small></th><td>{filePurposes[f.purpose]?.label || f.purpose}</td><td>{f.folder}</td><td><span className={'status-pill ' + pill(f.status)}>{label(f.status)}</span></td><td>{fileNote(f)}{f.status === 'error' && !status.canManage ? ' ' + RETRY_HINT : ''}</td></tr>)}
     </tbody></table></div> : <p className="rv-hint">No files for this job yet.</p>}
