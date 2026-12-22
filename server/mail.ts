@@ -139,6 +139,7 @@ export const resetGraphToken = () => { cachedToken = null; };
 
 export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+export const INVITATION_SUBJECT = "Your VAPS PVT Lab & Sampling account";
 export function invitationMail(input: { to: string; name: string; employeeId: string; link: string; expiresAt: string; dashboard: string }): Mail {
   const expires = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Muscat", hour12: false }).format(new Date(input.expiresAt)) + " (Oman time)";
   const text = [
@@ -158,7 +159,7 @@ export function invitationMail(input: { to: string; name: string; employeeId: st
     + `<p>The link works once and expires on ${escape(expires)}.</p>`
     + `<p>After that, sign in at <a href="${escape(input.dashboard)}">${escape(input.dashboard)}</a> with this email address or your employee ID (<strong>${escape(input.employeeId)}</strong>) and your password.</p>`
     + `<p style="color:#6b818c">If you were not expecting this invitation, ignore this email. Nobody at VAPS will ask you for your password.</p>`;
-  return { to: input.to, subject: "Your VAPS PVT Lab & Sampling account", text, html };
+  return { to: input.to, subject: INVITATION_SUBJECT, text, html };
 }
 
 /** "2026-12-07 09:30 UTC" */

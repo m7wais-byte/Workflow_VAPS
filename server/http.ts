@@ -51,6 +51,13 @@ export function sessionCookie(request: Request, token: string, maxAgeSeconds: nu
   const secure = name === SESSION_COOKIE ? "; Secure" : "";
   return `${name}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${secure}`;
 }
+/** "Chrome on Windows": browser and system from the User-Agent, never the full header or an address. Null when unknown. */
+export function deviceLabel(request: Request): string | null {
+  const ua = request.headers.get("User-Agent") || "";
+  const browser = ([[/Edg(e|A|iOS)?\//, "Edge"], [/OPR\/|Opera/, "Opera"], [/SamsungBrowser\//, "Samsung Internet"], [/Firefox\/|FxiOS\//, "Firefox"], [/Chrome\/|CriOS\//, "Chrome"], [/Safari\//, "Safari"]] as [RegExp, string][]).find(([re]) => re.test(ua))?.[1];
+  const system = ([[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/Windows/, "Windows"], [/CrOS/, "ChromeOS"], [/Macintosh|Mac OS X/, "Mac"], [/Linux/, "Linux"]] as [RegExp, string][]).find(([re]) => re.test(ua))?.[1];
+  return browser && system ? `${browser} on ${system}` : browser || system || null;
+}
 export const clearSessionCookie = (request: Request) => sessionCookie(request, "", 0);
 
 /**

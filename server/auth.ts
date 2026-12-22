@@ -62,7 +62,7 @@ async function recordFailure(db: D1Database, key: string, limit: number, now: nu
 export type EmployeeCheck = (employeeId: string) => Promise<boolean>;
 
 /** Verifies a username and password. Unknown, inactive and locked accounts all fail with the same message and timing. */
-export async function signIn(db: D1Database, config: AuthConfig, input: { username: unknown; password: unknown; address: string }, employeeActive: EmployeeCheck, nowDate = new Date()) {
+export async function signIn(db: D1Database, config: AuthConfig, input: { username: unknown; password: unknown; address: string; device?: string | null }, employeeActive: EmployeeCheck, nowDate = new Date()) {
   const now = nowDate.getTime(), at = nowDate.toISOString();
   // The sign-in name is a username or the account's email (either form, any capitalisation).
   const username = normalizeUsername(input.username);
@@ -81,17 +81,17 @@ export async function signIn(db: D1Database, config: AuthConfig, input: { userna
   }
   await db.prepare("DELETE FROM auth_throttle WHERE key = ?").bind(userKey).run();
   if (needsRehash(account.password_hash)) await db.prepare("UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ?").bind(await hashPassword(password), at, account.id).run();
-  const signedIn = await startSession(db, config, account, nowDate);
+  const signedIn = await startSession(db, config, account, nowDate, input.device);
   await audit(db, { accountId: account.id, employeeId: account.employee_id, action: "auth.sign_in", detail: { with: username.includes("@") ? "email" : account.employee_id.toLowerCase() === username ? "employee ID" : "username" } }, at);
   return signedIn;
 }
 
 /** A new server session for an account (sign-in, or the end of an invitation). Records the last sign-in time. */
-async function startSession(db: D1Database, config: AuthConfig, account: AccountRow, nowDate: Date) {
+async function startSession(db: D1Database, config: AuthConfig, account: AccountRow, nowDate: Date, device?: string | null) {
   const at = nowDate.toISOString(), token = randomToken(), idHash = await sha256Hex(token);
   const expiresAt = new Date(nowDate.getTime() + config.sessionMaxHours * 3_600_000).toISOString();
   await db.batch([
-    db.prepare("INSERT INTO sessions (id_hash, account_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)").bind(idHash, account.id, at, at, expiresAt),
+    db.prepare("INSERT INTO sessions (id_hash, account_id, created_at, last_seen_at, expires_at, device) VALUES (?, ?, ?, ?, ?, ?)").bind(idHash, account.id, at, at, expiresAt, device || null),
     db.prepare("UPDATE accounts SET last_sign_in_at = ? WHERE id = ?").bind(at, account.id),
   ]);
   return { token, maxAgeSeconds: config.sessionMaxHours * 3600, session: { idHash, accountId: account.id, username: account.username, employeeId: account.employee_id, mustChangePassword: !!account.must_change_password, expiresAt } satisfies Session };
@@ -126,6 +126,39 @@ export async function revokeAccountSessions(db: D1Database, accountId: string, r
   await db.prepare("UPDATE sessions SET revoked_at = ?, revoke_reason = ? WHERE account_id = ? AND revoked_at IS NULL AND id_hash <> ?").bind(at, reason, accountId, keepIdHash || "").run();
 }
 
+/* ---------- Viewing and ending sessions ---------- */
+
+/** A session readSession would still accept: not ended, inside the absolute limit and inside the idle limit. Binds: now, idle cutoff. */
+const LIVE_SESSION = "s.revoked_at IS NULL AND s.expires_at > ? AND s.last_seen_at > ?";
+const idleCutoff = (config: AuthConfig, now: Date) => new Date(now.getTime() - minutes(config.sessionIdleMinutes)).toISOString();
+/** Sessions are named by the start of their stored hash: enough to pick one within an account, useless for signing in. */
+const SESSION_ID_LENGTH = 16;
+export const sessionId = (idHash: string) => idHash.slice(0, SESSION_ID_LENGTH);
+export type SessionSummary = { id: string; device: string | null; signedInAt: string; lastSeenAt: string; expiresAt: string; /** The session making this request. */current: boolean };
+
+export async function listSessions(db: D1Database, config: AuthConfig, accountId: string, currentIdHash: string, now = new Date()): Promise<SessionSummary[]> {
+  const { results } = await db.prepare(`SELECT s.id_hash, s.device, s.created_at, s.last_seen_at, s.expires_at FROM sessions s WHERE s.account_id = ? AND ${LIVE_SESSION} ORDER BY s.last_seen_at DESC, s.created_at DESC`)
+    .bind(accountId, now.toISOString(), idleCutoff(config, now)).all<{ id_hash: string; device: string | null; created_at: string; last_seen_at: string; expires_at: string }>();
+  return results.map((s) => ({ id: sessionId(s.id_hash), device: s.device, signedInAt: s.created_at, lastSeenAt: s.last_seen_at, expiresAt: s.expires_at, current: s.id_hash === currentIdHash }));
+}
+
+/** Ends one session of one account. The current session is refused: Sign out saves waiting edits first. */
+export async function endSession(db: D1Database, by: Admin, accountId: string, id: unknown, currentIdHash: string, at = new Date().toISOString()) {
+  if (typeof id !== "string" || !new RegExp(`^[a-f0-9]{${SESSION_ID_LENGTH}}$`).test(id)) throw fail(400, "Choose a session to end.");
+  if (id === sessionId(currentIdHash)) throw fail(400, "This is the session you are using. Use Sign out instead.");
+  const own = accountId === by.accountId;
+  const ended = await db.prepare(`UPDATE sessions SET revoked_at = ?, revoke_reason = ? WHERE account_id = ? AND substr(id_hash, 1, ${SESSION_ID_LENGTH}) = ? AND revoked_at IS NULL RETURNING device, created_at`)
+    .bind(at, own ? "ended_by_owner" : "revoked_by_administrator", accountId, id).first<{ device: string | null; created_at: string }>();
+  if (!ended) throw fail(404, "This session has already ended.");
+  await audit(db, { ...by, action: own ? "auth.session_ended" : "account.session_ended", target: accountId, detail: { device: ended.device, signedInAt: ended.created_at } }, at);
+}
+
+/** Ends every other session of the signed-in employee's own account. */
+export async function endOtherSessions(db: D1Database, session: Session, at = new Date().toISOString()) {
+  await revokeAccountSessions(db, session.accountId, "ended_by_owner", session.idHash, at);
+  await audit(db, { accountId: session.accountId, employeeId: session.employeeId, action: "auth.other_sessions_ended", target: session.accountId }, at);
+}
+
 /** Changes the signed-in employee's own password after verifying the current one; all other sessions are revoked. */
 export async function changeOwnPassword(db: D1Database, session: Session, input: { currentPassword?: unknown; newPassword?: unknown }, at = new Date().toISOString()) {
   const account = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(session.accountId).first<AccountRow>();
@@ -146,11 +179,12 @@ export async function changeOwnPassword(db: D1Database, session: Session, input:
 
 export type AccountSummary = { id: string; username: string; email: string | null; employeeId: string; active: boolean; mustChangePassword: boolean; passwordChangedAt: string | null; createdAt: string; activeSessions: number;
   /** Null while the employee has not yet set a password from an invitation. */activatedAt: string | null; lastSignInAt: string | null; invitedAt: string | null; /** Expiry of the current unused invitation link, if any. */invitationExpiresAt: string | null };
-export async function listAccounts(db: D1Database, now = new Date().toISOString()): Promise<AccountSummary[]> {
+export async function listAccounts(db: D1Database, config: AuthConfig, nowDate = new Date()): Promise<AccountSummary[]> {
+  const now = nowDate.toISOString();
   const { results } = await db.prepare(`SELECT a.id, a.username, a.email, a.employee_id, a.active, a.must_change_password, a.password_changed_at, a.created_at, a.activated_at, a.last_sign_in_at, a.invited_at,
-    (SELECT COUNT(*) FROM sessions s WHERE s.account_id = a.id AND s.revoked_at IS NULL AND s.expires_at > ?) AS active_sessions,
+    (SELECT COUNT(*) FROM sessions s WHERE s.account_id = a.id AND ${LIVE_SESSION}) AS active_sessions,
     (SELECT MAX(i.expires_at) FROM invitations i WHERE i.account_id = a.id AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?) AS invitation_expires_at
-    FROM accounts a ORDER BY a.username`).bind(now, now).all<{ id: string; username: string; email: string | null; employee_id: string; active: number; must_change_password: number; password_changed_at: string | null; created_at: string; activated_at: string | null; last_sign_in_at: string | null; invited_at: string | null; active_sessions: number; invitation_expires_at: string | null }>();
+    FROM accounts a ORDER BY a.username`).bind(now, idleCutoff(config, nowDate), now).all<{ id: string; username: string; email: string | null; employee_id: string; active: number; must_change_password: number; password_changed_at: string | null; created_at: string; activated_at: string | null; last_sign_in_at: string | null; invited_at: string | null; active_sessions: number; invitation_expires_at: string | null }>();
   return results.map((r) => ({ id: r.id, username: r.username, email: r.email, employeeId: r.employee_id, active: !!r.active, mustChangePassword: !!r.must_change_password, passwordChangedAt: r.password_changed_at, createdAt: r.created_at, activeSessions: r.active_sessions, activatedAt: r.activated_at, lastSignInAt: r.last_sign_in_at, invitedAt: r.invited_at, invitationExpiresAt: r.invitation_expires_at }));
 }
 
@@ -231,7 +265,10 @@ export async function revokeSessionsByAdmin(db: D1Database, admin: Admin, accoun
 export const INVITATION_INVALID = "This invitation link is not valid any more: it was already used, it expired, or a newer invitation was sent. Ask your administrator to send a new invitation.";
 const revokeInvitations = (db: D1Database, accountId: string, at: string) => db.prepare("UPDATE invitations SET revoked_at = ? WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(at, accountId).run();
 
-export type InvitationInput = { employeeId: string; employeeName: string; email: unknown };
+export type InvitationInput = { employeeId: string; employeeName: string; email: unknown; /** Group sending: never replaces a link that still works. */onlyIfNone?: boolean };
+/** Group sending found a working link (possibly from another tab a moment ago): nothing was created and nothing is sent. */
+export const ALREADY_INVITED = "This employee already has a working invitation, so no second one was sent.";
+const hasOpenInvitation = async (db: D1Database, accountId: string, at: string) => !!(await db.prepare("SELECT 1 FROM invitations WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?").bind(accountId, at).first());
 /**
  * Prepares an invitation for an existing employee record: creates the account if needed (sign-in ID = the fixed
  * employee ID, not yet active), saves the work email, replaces any earlier link and returns the new one-time token.
@@ -244,6 +281,7 @@ export async function createInvitation(db: D1Database, admin: Admin, input: Invi
   let account = await db.prepare("SELECT * FROM accounts WHERE employee_id = ?").bind(input.employeeId).first<AccountRow>();
   if (account?.activated_at && account.active) throw fail(409, "This employee has already activated the account. Use Reset password if they cannot sign in.");
   if (account?.activated_at && !account.active) throw fail(409, "This account is deactivated. Reactivate it instead of sending an invitation.");
+  if (input.onlyIfNone && account && await hasOpenInvitation(db, account.id, at)) throw fail(409, ALREADY_INVITED);
   try {
     if (!account) {
       const username = input.employeeId.toLowerCase();
@@ -255,8 +293,21 @@ export async function createInvitation(db: D1Database, admin: Admin, input: Invi
     } else if (account.email !== email) {
       await db.prepare("UPDATE accounts SET email = ?, updated_at = ? WHERE id = ?").bind(email, at, account.id).run();
     }
-  } catch (error) { throw uniqueFailure(error); }
+  } catch (error) {
+    // Two group sends at once: the other one created the account first. Its link decides below.
+    account = input.onlyIfNone ? await db.prepare("SELECT * FROM accounts WHERE employee_id = ? AND email = ?").bind(input.employeeId, email).first<AccountRow>() : null;
+    if (!account) throw uniqueFailure(error);
+  }
   const token = randomToken(), expiresAt = new Date(now.getTime() + ttlHours * 3_600_000).toISOString();
+  if (input.onlyIfNone) {
+    // One statement decides, so two group sends at the same moment issue one link and one email.
+    const issued = await db.prepare(`INSERT INTO invitations (token_hash, account_id, email, created_at, created_by, expires_at) SELECT ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM invitations WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?) AND EXISTS (SELECT 1 FROM accounts WHERE id = ? AND activated_at IS NULL)`)
+      .bind(await sha256Hex(token), account!.id, email, at, admin.employeeId, expiresAt, account!.id, at, account!.id).run();
+    if (issued.meta.changes !== 1) throw fail(409, ALREADY_INVITED);
+    await db.prepare("UPDATE accounts SET invited_at = ?, updated_at = ? WHERE id = ?").bind(at, at, account!.id).run();
+    return { accountId: account!.id, employeeId: input.employeeId, email, token, expiresAt };
+  }
   await db.batch([
     db.prepare("UPDATE invitations SET revoked_at = ? WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(at, account!.id),
     db.prepare("INSERT INTO invitations (token_hash, account_id, email, created_at, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(await sha256Hex(token), account!.id, email, at, admin.employeeId, expiresAt),
@@ -284,7 +335,7 @@ export async function checkInvitation(db: D1Database, token: unknown, employeeAc
 }
 
 /** The employee sets their password from the link: the link is used up, the account becomes active and is signed in. */
-export async function acceptInvitation(db: D1Database, config: AuthConfig, input: { token: unknown; password: unknown }, employeeActive: EmployeeCheck, nowDate = new Date()) {
+export async function acceptInvitation(db: D1Database, config: AuthConfig, input: { token: unknown; password: unknown; device?: string | null }, employeeActive: EmployeeCheck, nowDate = new Date()) {
   const at = nowDate.toISOString();
   const invitation = await openInvitation(db, input.token, at);
   if (!invitation || invitation.activated_at || !(await employeeActive(invitation.employee_id))) throw fail(410, INVITATION_INVALID);
@@ -300,7 +351,7 @@ export async function acceptInvitation(db: D1Database, config: AuthConfig, input
   await revokeInvitations(db, invitation.account_id, at);
   await audit(db, { accountId: invitation.account_id, employeeId: invitation.employee_id, action: "account.activated", target: invitation.account_id }, at);
   const account = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(invitation.account_id).first<AccountRow>();
-  return startSession(db, config, account!, nowDate);
+  return startSession(db, config, account!, nowDate, input.device);
 }
 
 /* ---------- Self-service password reset (6-digit code by email) ---------- */
@@ -370,7 +421,7 @@ export async function requestPasswordCode(db: D1Database, input: { identifier: u
  * Success: new hash, no forced change, code deleted, the account's sign-in lockout cleared (someone else's guessing
  * never strands the employee), every session revoked, audited, then a new session.
  */
-export async function resetPasswordWithCode(db: D1Database, config: AuthConfig, input: { identifier: unknown; code: unknown; password: unknown; address: string }, employeeActive: EmployeeCheck, nowDate = new Date()) {
+export async function resetPasswordWithCode(db: D1Database, config: AuthConfig, input: { identifier: unknown; code: unknown; password: unknown; address: string; device?: string | null }, employeeActive: EmployeeCheck, nowDate = new Date()) {
   const now = nowDate.getTime(), at = nowDate.toISOString();
   const identifier = normalizeUsername(input.identifier), target = identifier.slice(0, 254) || "-";
   const code = typeof input.code === "string" ? input.code.trim() : "";
@@ -419,7 +470,7 @@ export async function resetPasswordWithCode(db: D1Database, config: AuthConfig, 
   ]);
   if (used.meta.changes !== 1) throw fail(400, RESET_CODE_INVALID);
   const updated = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(account.id).first<AccountRow>();
-  return { ...(await startSession(db, config, updated!, nowDate)), email: updated!.email, changedAt: at };
+  return { ...(await startSession(db, config, updated!, nowDate, input.device)), email: updated!.email, changedAt: at };
 }
 
 /* ---------- One-time Administrator setup ---------- */
@@ -453,7 +504,7 @@ export const setupUnavailableMessage = (state: "missing" | "too_short") => state
   : SETUP_UNAVAILABLE + ` The running deployment receives ADMIN_SETUP_TOKEN, but it is shorter than ${SETUP_MIN_SECRET} characters. Save a longer random value and redeploy.`;
 export const setupOpen = async (db: D1Database, administratorId: string) => !(await db.prepare("SELECT id FROM accounts WHERE employee_id = ?").bind(administratorId).first());
 
-export async function completeAdministratorSetup(db: D1Database, config: AuthConfig, input: { secret: string; token: unknown; password: unknown; address: string; administratorId: string }, employeeActive: EmployeeCheck, nowDate = new Date()) {
+export async function completeAdministratorSetup(db: D1Database, config: AuthConfig, input: { secret: string; token: unknown; password: unknown; address: string; administratorId: string; device?: string | null }, employeeActive: EmployeeCheck, nowDate = new Date()) {
   const now = nowDate.getTime(), at = nowDate.toISOString(), key = "setup:" + input.address;
   if ((await throttleState(db, key, now)).locked) throw fail(429, "Too many attempts. Wait 15 minutes and try again.");
   // Compare fingerprints of equal length in constant time.
@@ -474,6 +525,6 @@ export async function completeAdministratorSetup(db: D1Database, config: AuthCon
   await db.prepare("DELETE FROM auth_throttle WHERE key = ?").bind(key).run();
   await audit(db, { accountId: id, employeeId: input.administratorId, action: "account.setup", target: id, detail: { via: "administrator setup" } }, at);
   const account = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(id).first<AccountRow>();
-  return startSession(db, config, account!, nowDate);
+  return startSession(db, config, account!, nowDate, input.device);
 }
 const timingSafeEqualHex = (a: string, b: string) => { let diff = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return diff === 0; };

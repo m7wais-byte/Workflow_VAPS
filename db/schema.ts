@@ -112,6 +112,8 @@ export const sessions = sqliteTable("sessions", {
   expiresAt: text("expires_at").notNull(),
   revokedAt: text("revoked_at"),
   revokeReason: text("revoke_reason"),
+  /** Browser and system only ("Chrome on Windows"), so a person can recognise their devices (migration 0010). */
+  device: text("device"),
 }, (t) => [index("sessions_account_idx").on(t.accountId)]);
 
 /**

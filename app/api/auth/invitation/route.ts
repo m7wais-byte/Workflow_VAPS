@@ -1,6 +1,6 @@
 import { apiEnv } from "../../../../server/env";
 import { database } from "../../../../server/api";
-import { assertSameOrigin, authConfig, fail, handle, readJson, reply, sessionCookie } from "../../../../server/http";
+import { assertSameOrigin, authConfig, fail, handle, readJson, reply, sessionCookie, deviceLabel } from "../../../../server/http";
 import { acceptInvitation, checkInvitation } from "../../../../server/auth";
 import { context, employeeActive, loadRecords } from "../../../../server/workspace";
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export function POST(request: Request) {
       return reply({ ...info, name: ctx.directory?.employees.find((e) => e.id === info.employeeId)?.name || info.employeeId });
     }
     if (body.action !== "accept") throw fail(400, "Unknown action.");
-    const result = await acceptInvitation(db, config, { token: body.token, password: body.password }, active);
+    const result = await acceptInvitation(db, config, { token: body.token, password: body.password, device: deviceLabel(request) }, active);
     return reply({ activated: true }, 200, { "Set-Cookie": sessionCookie(request, result.token, result.maxAgeSeconds) });
   });
 }

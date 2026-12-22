@@ -71,6 +71,13 @@
       "when": 1797644405082,
       "tag": "0009_staff_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797902066978,
+      "tag": "0010_session_device",
+      "breakpoints": true
     }
   ]
 }

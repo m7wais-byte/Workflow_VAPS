@@ -12,7 +12,7 @@ const columns = (db, t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) =
 test('the journal lists every migration file in order, and 0003–0005 only add', () => {
   const journal = JSON.parse(fs.readFileSync('drizzle/meta/_journal.json', 'utf8')).entries.map((e) => e.tag + '.sql');
   assert.deepEqual(journal, files);
-  assert.deepEqual(files, ['0000_magenta_phalanx.sql', '0001_chubby_ben_urich.sql', '0002_flawless_vanisher.sql', '0003_employee_sign_in.sql', '0004_account_sign_in_email.sql', '0005_invitations.sql', '0006_onedrive_pilot.sql', '0007_mail_outbox.sql', '0008_password_reset_codes.sql', '0009_staff_photos.sql']);
+  assert.deepEqual(files, ['0000_magenta_phalanx.sql', '0001_chubby_ben_urich.sql', '0002_flawless_vanisher.sql', '0003_employee_sign_in.sql', '0004_account_sign_in_email.sql', '0005_invitations.sql', '0006_onedrive_pilot.sql', '0007_mail_outbox.sql', '0008_password_reset_codes.sql', '0009_staff_photos.sql', '0010_session_device.sql']);
   for (const f of ['0003_employee_sign_in.sql', '0004_account_sign_in_email.sql']) assert.doesNotMatch(fs.readFileSync('drizzle/' + f, 'utf8'), /DROP|DELETE|UPDATE |RENAME/i, f + ': no destructive statements');
   // 0005 adds and back-fills activated_at for accounts that already had passwords; it removes nothing.
   assert.doesNotMatch(fs.readFileSync('drizzle/0005_invitations.sql', 'utf8'), /DROP|DELETE|RENAME/i);
@@ -23,6 +23,7 @@ test('the journal lists every migration file in order, and 0003–0005 only add'
   // 0008 (self-service password codes) only adds one table.
   assert.doesNotMatch(fs.readFileSync('drizzle/0008_password_reset_codes.sql', 'utf8'), /DROP|DELETE|UPDATE |RENAME|ALTER|INDEX/i);
   // 0009 (staff profile photos) only adds one table.
+  assert.equal(fs.readFileSync('drizzle/0010_session_device.sql', 'utf8').trim(), 'ALTER TABLE `sessions` ADD `device` text;');
   assert.doesNotMatch(fs.readFileSync('drizzle/0009_staff_photos.sql', 'utf8'), /DROP|DELETE|UPDATE |RENAME|ALTER|INDEX/i);
 });
 

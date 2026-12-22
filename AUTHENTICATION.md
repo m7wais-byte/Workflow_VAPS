@@ -40,6 +40,9 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 ### Sessions
 - 256-bit random token in a `__Host-vaps_session` cookie: `HttpOnly; Secure; SameSite=Strict; Path=/`. Only its SHA-256 hash is stored.
 - Absolute expiry (default 12 h) and idle expiry (default 120 min). Revoked on sign-out, password change, password reset, account deactivation and *Sign out everywhere*.
+- An employee can be signed in on several devices. *My Profile → Your devices* lists the own sessions (browser and system, sign-in time, last activity, latest end) and ends one or all others. *Settings → Sign-in accounts → Sessions* does the same for any account and needs *Manage authorization*. The session in use has no End button: Sign out saves waiting edits first. Each ended session is audited (`auth.session_ended`, `auth.other_sessions_ended`, `account.session_ended`).
+- Only a label such as "Chrome on Windows" is stored for the device (`sessions.device`, migration 0010), not the full browser header or the address. Sessions from before that migration show "Unknown device". The last activity is updated at most every 5 minutes.
+- The session count and the lists use the same rule as sign-in checks: ended, expired and idle sessions are left out.
 - When a session ends, the next request returns the employee to the sign-in page with the reason.
 
 ### Attack protection
@@ -61,6 +64,13 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 - **One dashboard URL** for everyone (the site root). There is no public registration: an account exists only because the Administrator invited that employee.
 - **Settings → Sign-in accounts** (Administrator, MA001): for each employee in the directory, enter the **work email** (pre-filled from the employee record when it has one), choose the **access level** and press **Send invitation**.
 - The email contains a **one-time link** (`<dashboard>/#invite=<token>`) that expires after 72 hours (`INVITE_TTL_HOURS`). Only a SHA-256 hash of the token is stored, the token is in the URL fragment (never sent to the server in a request line or Referer), and it is never logged or audited. Resending replaces the old link; deactivating the pending account cancels it.
+- **Group invitations** (MA001): tick employees, or use *Select not invited* / *Select failed*, then confirm the list of names and addresses. Nobody is ticked in advance, so a limited trial is a matter of ticking a few. One request per employee is sent in turn; a failure is noted and the rest continue.
+  - The result of every invitation email is kept in the send log (`mail_outbox`, without the link) and decides who can be ticked again: not invited, failed, blocked by the recipient list, or expired.
+  - An employee with a working link is never sent a second one by a group send, even from two tabs at once (the server decides in one statement). *Resend invitation* on one employee still replaces the link on purpose.
+  - **Not confirmed** is left out of group sends, because that email may have arrived. There are two cases, and the screen says which:
+    - Microsoft did not answer: the link was cancelled, so even a delivered email no longer works. Use *Resend invitation* and tell the employee to use the newest email.
+    - The server stopped part-way: the link still works. If the email is in Sent Items nothing more is needed; otherwise use *Resend invitation*.
+  - An account that was ever activated cannot be invited, including accounts created directly with a temporary password. Those employees use *Forgot your password*.
 - The account stays **inactive until the employee sets their own password** from the link. Then they are signed in, and afterwards sign in with their **work email or employee ID** (any capitalisation) and that password.
 - **Employee IDs:** existing employees keep their fixed IDs (SALIM, MA001, …). A new employee added in Settings → Employees gets the next free fixed ID (`VAPS-001`, `VAPS-002`, …), shown read-only and never changed; IDs that differ only by capitalisation are refused. The free-text field formerly labelled "Employee ID" is now "Staff code".
 - The status column shows Not invited / Invitation sent (with expiry) / Invitation expired / Active (with **last sign-in**) / Deactivated. Every invitation, activation and role change is audited.
@@ -98,7 +108,7 @@ DNS on the sending domain (from the provider's dashboard): SPF and DKIM records,
 |---|---|---|
 | D1 binding | `DB` | Already declared in `.openai/hosting.json` |
 | R2 binding | `FILES` | **New**: `.openai/hosting.json` now declares `"r2": "FILES"`. Without it uploads and downloads return "File storage is not configured" |
-| Migrations | `drizzle/0001`–`0008` | 0003–0004 add only; 0005 adds invitations and marks accounts that already have a password as activated; 0006–0008 only add tables (OneDrive pilot, email outbox, password codes). Verified fresh and as upgrades |
+| Migrations | `drizzle/0001`–`0010` | 0003–0004 add only; 0005 adds invitations and marks accounts that already have a password as activated; 0006–0009 only add tables (OneDrive pilot, email outbox, password codes, staff photos); 0010 adds one optional column (`sessions.device`) and must run before the new code, or sign-in fails (the deploy workflow does this). Verified fresh and as upgrades |
 | `AUTH_SESSION_MAX_HOURS` | optional, default `12` (1–72) | Absolute session lifetime |
 | `AUTH_SESSION_IDLE_MINUTES` | optional, default `120` (5–1440) | Idle timeout |
 | `ADMIN_SETUP_TOKEN` | secret, only for the one-time setup | Remove after the Administrator account exists |
@@ -152,6 +162,7 @@ Nothing is imported automatically. Production starts empty with the built-in def
 |---|---|
 | Create account, temporary password, forced change | Done |
 | Account deactivation / reactivation (revokes sessions) | Done; deactivating the employee record also blocks sign-in |
+| Viewing and ending single sessions (own and by an administrator) | Done |
 | Session revocation (sign out everywhere, on password change/reset) | Done |
 | Account-management audit entries | Written to `audit_log` (created, password reset, deactivated, reactivated, sessions revoked, sign-ins and failures) — **no viewer screen yet** |
 | Administrator transfer | **Not done.** The administrator is still the hard-coded ID `MA001` (bypasses most permissions; only MA001 may import) |

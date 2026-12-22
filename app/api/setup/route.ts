@@ -1,6 +1,6 @@
 import { apiEnv } from "../../../server/env";
 import { database } from "../../../server/api";
-import { assertSameOrigin, authConfig, clientAddress, fail, handle, readJson, reply, sessionCookie } from "../../../server/http";
+import { assertSameOrigin, authConfig, clientAddress, fail, handle, readJson, reply, sessionCookie, deviceLabel } from "../../../server/http";
 import { completeAdministratorSetup, setupOpen, setupSecret, setupSecretState, setupUnavailableMessage } from "../../../server/auth";
 import { context, employeeActive, loadRecords } from "../../../server/workspace";
 import { administratorId } from "../../authorization";
@@ -24,7 +24,7 @@ export function POST(request: Request) {
     if (body.action === "check") return reply({ open: await setupOpen(db, administratorId) });
     if (body.action !== "complete") throw fail(400, "Unknown action.");
     const ctx = context((await loadRecords(db)).values);
-    const result = await completeAdministratorSetup(db, config, { secret, token: body.token, password: body.password, address: clientAddress(request), administratorId }, async (id) => employeeActive(ctx, id));
+    const result = await completeAdministratorSetup(db, config, { secret, token: body.token, password: body.password, address: clientAddress(request), administratorId, device: deviceLabel(request) }, async (id) => employeeActive(ctx, id));
     return reply({ created: true, employeeId: administratorId }, 201, { "Set-Cookie": sessionCookie(request, result.token, result.maxAgeSeconds) });
   });
 }

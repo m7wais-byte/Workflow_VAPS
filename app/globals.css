@@ -4036,6 +4036,17 @@ button.wb-cell { cursor:pointer; } button.wb-cell:hover { background:rgba(11,136
 .account-settings .employee-id { font-family:var(--font-geist-mono),monospace; letter-spacing:.02em; }
 .account-settings .role-legend { margin-top:8px; font-size:.8125rem; color:#4f6772; }
 .account-settings select { max-width:160px; }
+.group-invite { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:4px 0 14px; }
+.group-invite p { flex-basis:100%; margin:0; font-size:.8125rem; }
+.group-invite strong { margin-right:4px; font-size:.875rem; }
+.account-settings .temp-password ul { margin:8px 0; padding-left:18px; font-size:.875rem; }
+.account-settings .temp-password li { margin:4px 0; }
+.account-settings .temp-password li small { display:block; color:#4f6772; overflow-wrap:anywhere; }
+.account-settings td input[type="checkbox"] { width:18px; height:18px; }
+.session-list ul { list-style:none; margin:0 0 10px; padding:0; }
+.session-list li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid #e1e9ea; }
+.session-list small { display:block; margin-top:2px; color:#4f6772; }
+.session-list .this-device { margin-left:8px; padding:2px 8px; border-radius:10px; background:#e4f3f0; color:#0b5f55; font-size:.75rem; }
 .email-log { margin-top:16px; }
 .email-log td small { display:block; color:#6b818c; }
 .email-log .muted-text { color:#6b818c; font-size:.875rem; }
