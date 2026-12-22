@@ -384,7 +384,7 @@ test('email sign-in: the username and the email share one failed-attempt limit',
   assert.equal((await call('login', 'POST', '/api/auth/login', { json: { username: 'yaqeen@vaps.example', password: reset.temporaryPassword } })).status, 200, 'an administrator reset clears the pause');
 });
 
-test('reopen and Correction/Revision are checked on the server: only the stream lead reopens, only MA001 opens or closes a correction', async () => {
+test('reopen and Correction/Revision are checked on the server: only the stream lead reopens, only the Correction Approval holder or MA001 opens or closes a correction', async () => {
   const get = async (who, id) => (await call('workspace', 'GET', '/api/workspace', { cookie: await signIn(who) })).data.jobs.find((j) => j.job.id === id);
   const run = async (who, id, commands) => { const j = await get('MA001', id); return call('operations', 'POST', `/api/jobs/${id}/operations`, { cookie: await signIn(who), params: { id }, json: { commands, revision: j.revision } }); };
   const job3 = await get('MA001', 'OM-X-26-003');
@@ -395,7 +395,7 @@ test('reopen and Correction/Revision are checked on the server: only the stream 
   assert.equal(byEngineer.status, 403, 'only the PVT Team Lead reopens a PVT test');
   const open = { type: 'correction-open', reason: 'Client query on the report.', changes: 'Revise the report.', testIds: [] };
   const bySalim = await run('SALIM', 'OM-X-26-003', [open]);
-  assert.equal(bySalim.status, 403); assert.match(bySalim.data.error, /Only the Administrator \(MA001\) opens a Correction\/Revision/);
+  assert.equal(bySalim.status, 403); assert.match(bySalim.data.error, /Only the Correction Approval holder or the Administrator \(MA001\) opens a Correction\/Revision/);
   const early = await run('MA001', 'OM-X-26-003', [open]);
   assert.equal(early.status, 403); assert.match(early.data.error, /completed job or after the final report is issued/);
   assert.equal((await run('SALIM', 'OM-X-26-003', [{ type: 'correction-close', id: 'COR-1', outcome: 'Done' }])).status, 403);

@@ -111,7 +111,7 @@ test('the team lead reopens an approved test with a reason before the final repo
  j=approveFinal(j,'Final job report v2');assert.equal(operationComplete(j),true);
  // After the report is issued the lead can no longer reopen: MA001 opens a Correction/Revision.
  j=step(j,{type:'report-issue'},'SALIM');
- assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Ask the Administrator \(MA001\) to open a Correction\/Revision/);
+ assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Ask the Correction Approval holder or the Administrator \(MA001\) to open a Correction\/Revision/);
 });
 
 test('MA001 opens a Correction/Revision on an issued job: reason, changes, reopened tests, a new report revision; closed once the tests are approved again',async()=>{
@@ -119,7 +119,7 @@ test('MA001 opens a Correction/Revision on an issued job: reason, changes, reope
  let j=step(finished(),{type:'report-issue'},'SALIM');
  const [pvt,chem]=['PVT','Chemical'].map(s=>operationsFor(j).activities.find(a=>a.stream===s));const act=id=>operationsFor(j).activities.find(a=>a.id===id);
  const open={type:'correction-open',reason:'The client found a unit error in the PVT table.',changes:'Correct the units in the PVT results and issue revision 2.',testIds:[pvt.id]};
- assert.throws(()=>step(j,open,'SALIM'),/Only the Administrator \(MA001\)/);
+ assert.throws(()=>step(j,open,'SALIM'),/Only the Correction Approval holder or the Administrator \(MA001\)/);
  assert.throws(()=>step(j,{...open,reason:' '},'MA001'),/Reason is required/);
  assert.throws(()=>step(dispatch(fixture()),open,'MA001'),/completed job or after the final report is issued/);
  j=step(j,open,'MA001');
@@ -130,14 +130,27 @@ test('MA001 opens a Correction/Revision on an issued job: reason, changes, reope
  const r=latest(operationsFor(j).finalReports);assert.equal(r.status,'Changes Requested');assert.equal(r.issuedAt,undefined);
  assert.match(r.comments,/^COR-1 \(Correction\/Revision\): Correct the units/);
  assert.equal(operationsFor(j).finalReports.filter(x=>x.issuedAt).length,1,'the issued version stays in the record');
- assert.deepEqual(briefingState(j),{label:'Correction open · COR-1',tone:'st-in-progress',line:'Correction/Revision opened by the Administrator: The client found a unit error in the PVT table.'});
+ assert.deepEqual(briefingState(j),{label:'Correction open · COR-1',tone:'st-in-progress',line:'Correction/Revision open: The client found a unit error in the PVT table.'});
  assert.notEqual(j.status,'Completed');assert.equal(operationComplete(j),false);
  assert.throws(()=>step(j,{...open,testIds:[]},'MA001'),/COR-1 is still open/);
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'MA001'),/QC approved again first/);
  const ma=()=>workItems([j],{id:'MA001',employees,policy,roles:{...defaultResponsibilities,qcReviewer:'AHAD'}},'2026-10-27');
  assert.ok(ma().waiting.some(w=>/^COR-1 · 1 test\(s\) being corrected or approved again$/.test(w.what)));
- // While the correction is open, the team lead may also reopen another test; the correction waits for it too.
- j=step(j,{type:'test-reopen',id:chem.id,reason:'Check the water analysis units as well.'},'BAHRI');
+ // While the correction is open, another test is reopened only after MA001 approves the team lead's request.
+ const why='Check the water analysis units as well.',ask={type:'correction-request',kind:'reopen',activityId:chem.id,reason:why};
+ assert.throws(()=>step(j,{type:'test-reopen',id:chem.id,reason:why},'BAHRI'),/COR-1 is open and this test is not part of it/);
+ assert.throws(()=>step(j,ask,'SHEREIQI'),Error,'only that test\'s team lead asks');
+ j=step(j,ask,'BAHRI');assert.equal(act(chem.id).status,'Completed','nothing changes until it is approved');
+ assert.throws(()=>step(j,ask,'BAHRI'),/already waiting for the Administrator/);
+ assert.ok(ma().actions.some(a=>a.button==='Decide the request'&&a.comment===why));
+ assert.throws(()=>step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'approve',comments:''},'WILFRED'),/Only the Administrator \(MA001\)/,'not the Correction Approval holder');
+ assert.throws(()=>step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'decline',comments:' '},'MA001'),/Reason for declining is required/);
+ const declined=step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'decline',comments:'Units are correct there.'},'MA001');
+ assert.equal(operationsFor(declined).activities.find(a=>a.id===chem.id).status,'Completed');
+ assert.throws(()=>step(declined,{type:'test-reopen',id:chem.id,reason:why},'BAHRI'),/not part of it/);
+ j=step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'approve',comments:''},'MA001');
+ assert.equal(act(chem.id).status,'Changes Requested');assert.deepEqual(operationsFor(j).corrections[0].testIds,[pvt.id,chem.id]);
+ assert.throws(()=>step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'approve',comments:''},'MA001'),/already decided/);
  j=reapprove(j,pvt.id);
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'MA001'),/QC approved again first: Others — Water Analysis/);
  j=reapprove(j,chem.id);
@@ -146,7 +159,12 @@ test('MA001 opens a Correction/Revision on an issued job: reason, changes, reope
  assert.ok(ma().waiting.some(w=>w.what==='COR-1 · final report revision v2 to be approved'));
  assert.ok(!ma().actions.some(a=>a.button==='Close COR-1'));
  j=approveFinal(j,'Final job report v2');
- assert.ok(ma().actions.some(a=>a.button==='Close COR-1'),'MA001 is asked to close it');
+ // Approved is not enough: the revision must be recorded as issued, which is possible while the correction is open.
+ assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'MA001'),/Record that final report version \d+ was issued to the client before COR-1 is closed/);
+ assert.ok(!ma().actions.some(a=>a.button==='Close COR-1'));assert.ok(ma().waiting.some(w=>/^COR-1 · final report revision v\d+ to be issued to the client$/.test(w.what)));
+ assert.ok(workItems([j],{id:'SALIM',employees,policy,roles:{...defaultResponsibilities,qcReviewer:'AHAD'}},'2026-10-27').actions.some(a=>a.button==='Record report issued'),'the coordinator is asked to record it');
+ j=step(j,{type:'report-issue'},'SALIM');
+ assert.ok(ma().actions.some(a=>a.button==='Close COR-1'),'MA001 opened it, so MA001 is asked to close it');
  j=step(j,{type:'correction-close',id:'COR-1',outcome:'Units corrected; revision 2 approved.'},'MA001');
  assert.equal(operationsFor(j).corrections[0].status,'Closed');assert.equal(operationsFor(j).corrections[0].closedBy,'MA001');
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'again'},'MA001'),/already closed/);
@@ -155,7 +173,7 @@ test('MA001 opens a Correction/Revision on an issued job: reason, changes, reope
  j=step(j,{type:'correction-open',reason:'Typo in the client address.',changes:'Correct the address on the report.',testIds:[]},'MA001');
  assert.equal(operationsFor(j).corrections[1].id,'COR-2');assert.equal(act(pvt.id).status,'Completed');
  const pending=latest(operationsFor(j).finalReports);assert.equal(pending.status,'Changes Requested');assert.equal(pending.version,approvedV+1,'the approved revision gets a new one');assert.equal(pending.comments,'COR-2 (Correction/Revision): Correct the address on the report.');
- j=approveFinal(j,'Final job report v3');
+ j=step(approveFinal(j,'Final job report v3'),{type:'report-issue'},'SALIM');
  j=step(j,{type:'correction-close',id:'COR-2',outcome:'Address corrected.'},'MA001');
  assert.ok(operationsFor(j).history.some(h=>/^COR-2 closed · Address corrected\./.test(h.reason)));
 });
@@ -184,7 +202,7 @@ test('a third-party test reopened by a correction goes back through its coordina
  j=step(j,{type:'lead-review',id:chem.id,decision:'approve',target:'',comments:'',reviewed:true},'BAHRI');
  j=step(j,{type:'qc-review',id:chem.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');
  assert.equal(act().status,'Completed');assert.equal(act().files.at(-1).name,'intertek-rev1.pdf');
- j=approveFinal(j,'Final job report v2');
+ j=step(approveFinal(j,'Final job report v2'),{type:'report-issue'},'SALIM');
  j=step(j,{type:'correction-close',id:'COR-1',outcome:'Reissued Intertek results recorded.'},'MA001');
  assert.equal(operationsFor(j).corrections[0].status,'Closed');
 });
@@ -203,16 +221,18 @@ test('review fixes: a revision approved after the client approval still has to b
  j=approveFinal(j,'Final job report v2');
  assert.equal(issuedByRecord(j),false,'the client approval was recorded before this revision');
  assert.equal(issuePending(j),true,'the revision must be issued');
- assert.equal(briefingState(j).label,'Correction open · COR-1','still open until MA001 closes it');
+ assert.equal(briefingState(j).label,'Correction open · COR-1','still open until it is closed');
+ // The client approval recorded for the earlier version does not count as issuing the revision.
+ assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Well name corrected.'},'MA001'),/was issued to the client before COR-1 is closed/);
+ j=step(j,{type:'report-issue'},'SALIM');assert.equal(issuePending(j),false);
  j=step(j,{type:'correction-close',id:'COR-1',outcome:'Well name corrected.'},'MA001');
- assert.equal(briefingState(j).label,'Completed · report not issued');
- j=step(j,{type:'report-issue'},'SALIM');assert.equal(issuePending(j),false);assert.equal(briefingState(j).label,'Completed');
+ assert.equal(briefingState(j).label,'Completed');
 });
 
 test('review fixes: an older job whose client approval was recorded without an issue step counts as issued for reopening',()=>{
  let j=finished();j={...j,operations:{...operationsFor(j),clientDisposal:{by:'SALIM',at:'2026-10-27T09:00:00Z'}}};
  const pvt=operationsFor(j).activities.find(a=>a.stream==='PVT');
- assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Ask the Administrator \(MA001\)/);
+ assert.throws(()=>step(j,{type:'test-reopen',id:pvt.id,reason:'Recheck the saturation pressure readings.'},'SHEREIQI'),/Ask the Correction Approval holder or the Administrator \(MA001\)/);
  assert.doesNotThrow(()=>step(j,{type:'correction-open',reason:'Client query.',changes:'Revise the report.',testIds:[pvt.id]},'MA001'));
 });
 
@@ -228,4 +248,47 @@ test('review fixes: a reopened third-party test cannot be resubmitted with the r
  j=step(j,{type:'external-results',id:chem.id,receivedOn:'2026-11-05',notes:'Corrected units',file:{id:'ext-3',name:'intertek-rev2.pdf',size:10,type:'application/pdf'}},'NASSER');
  j=step(j,{type:'external-submit',id:chem.id,notes:''},'NASSER');
  assert.equal(briefingState(j).label,'Reopened · correction','the label holds after the test is marked done again');
+});
+
+test('Correction Approval: its holder opens and closes corrections, also as a Normal User, and can open finished jobs only',async()=>{
+ const {jobAccessReasons}=await bundle('app/job-access.ts');const {workItems}=await bundle('app/work-items.ts');
+ const {readResponsibilities}=await bundle('app/authorization.ts');
+ assert.equal(readResponsibilities(JSON.stringify({scopeSelector:'SALIM'})).correctionApproval,'WILFRED','settings saved before this duty existed');
+ const holderActor=(superUsers)=>({id:'YAQEEN',employees,policy,superUsers,roles:{...defaultResponsibilities,qcReviewer:'AHAD',correctionApproval:'YAQEEN'}});
+ const normal=holderActor([]);
+ const running=step(dispatch(fixture()),{type:'start-job'},'MOHSIN');
+ assert.deepEqual(jobAccessReasons(running,normal),[],'an unfinished job stays closed to the holder');
+ let j=step(finished(),{type:'report-issue'},'SALIM');
+ assert.deepEqual(jobAccessReasons(j,normal),['Correction approval']);
+ const open={type:'correction-open',reason:'Client query on the report.',changes:'Revise the report.',testIds:[]};
+ assert.throws(()=>step(j,open,'YAQEEN'),/Only the Correction Approval holder/,'without the duty');
+ j=applyOperation(j,open,normal,'2026-10-28T08:00:00Z');assert.equal(operationsFor(j).corrections[0].openedBy,'YAQEEN');
+ j=step(approveFinal(j,'Final job report v2'),{type:'report-issue'},'SALIM');
+ assert.ok(workItems([j],normal,'2026-10-29').actions.some(a=>a.button==='Close COR-1'));
+ assert.ok(!workItems([j],{...normal,id:'MA001'},'2026-10-29').actions.some(a=>a.button==='Close COR-1'),'not duplicated to MA001');
+ assert.doesNotThrow(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Revised.'},'MA001'),'MA001 can always intervene');
+ j=applyOperation(j,{type:'correction-close',id:'COR-1',outcome:'Revised.'},normal,'2026-10-29T08:00:00Z');
+ assert.equal(operationsFor(j).corrections[0].closedBy,'YAQEEN');
+});
+
+test('while a correction is open, no command adds laboratory work without MA001; one approval covers one addition',()=>{
+ let j=step(finished(),{type:'report-issue'},'SALIM');
+ j=step(j,{type:'request-addition',title:'Density',reason:'Asked before the correction'},'SHEREIQI');
+ const before=operationsFor(j).additions.at(-1);
+ j=step(j,{type:'correction-open',reason:'Client query on the report.',changes:'Revise the report.',testIds:[]},'WILFRED');
+ const blocked=/COR-1 is open on this job\. Ask the Administrator \(MA001\) to approve the added work first/,s=j.samples[0].id;
+ const add={type:'request-addition',title:'Viscosity',reason:'Needed for the correction'};
+ const confirm=(id,title)=>({type:'scope',additionId:id,items:[{title,sampleIds:[s],stream:'PVT'}],conditions:operationsFor(j).conditions,reason:'Confirmed'});
+ assert.throws(()=>step(j,add,'SHEREIQI'),blocked);
+ assert.throws(()=>step(j,{type:'add-validation',sampleIds:[s],steps:[],reason:'Needed for the correction'},'SALIM'),blocked);
+ assert.throws(()=>step(j,{type:'lab-scope',action:'release',samples:[],conditions:operationsFor(j).conditions,reason:'More tests'},'SALIM'),blocked);
+ assert.throws(()=>step(j,confirm(before.id,'Density'),'SALIM'),blocked,'nor confirming a request made before it');
+ j=step(j,{type:'correction-request',kind:'work',what:'Viscosity on one sample',reason:'Needed to answer the client.'},'SHEREIQI');
+ assert.throws(()=>step(j,add,'SHEREIQI'),blocked,'a request is not an approval');
+ assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'WILFRED'),/must decide 1 request\(s\) first: Viscosity on one sample/);
+ j=step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'approve',comments:''},'MA001');
+ j=step(j,add,'SHEREIQI');
+ assert.throws(()=>step(j,{...add,title:'Another'},'SHEREIQI'),blocked,'one approval, one addition');
+ const added=operationsFor(j).additions.at(-1);
+ assert.doesNotThrow(()=>step(j,confirm(added.id,'Viscosity'),'SALIM'),'the approved addition is confirmed as usual');
 });

@@ -321,11 +321,11 @@ test('O6: the account and the VAPS tenant are required; "common" and "organizati
 });
 
 /** A finished job whose final report is issued: only the client's approval (the closing step) is left. */
-async function issuedJob(jobId, seq, { files = [], report }) {
+async function issuedJob(jobId, seq, { files = [], report, extra = {} }) {
   const version = { version: 1, submittedBy: 'SHEREIQI', submittedAt: at, status: 'Available', comments: '', size: 10, type: 'text/csv' };
   const operations = { version: 1, revision: 1, originalRequest: [], scope: [], conditions: { pressure: '', pressureUnit: 'psi', temperature: '', temperatureUnit: '°C', notes: '' }, samplingReports: [], additions: [], history:[],
     activities: files.map((f, i) => ({ id: 'a' + i, scopeId: 's' + i, sampleId: 'S1', title: 'GC', stream: 'Chemical', owner: 'NASSER', start: '', due: '', conditions: '', notes: '', status: 'Completed', required: true, files: [{ ...version, ...f }] })),
-    finalReports: [{ version: 1, status: 'Approved', text: 'Report', preparedBy: 'SHEREIQI', preparedAt: at, checker: '', approvedBy: 'WILFRED', approvedAt: at, issuedAt: at, issuedBy: 'SALIM', comments: '', snapshot: '', file: { ...version, ...report } }] };
+    finalReports: [{ version: 1, status: 'Approved', text: 'Report', preparedBy: 'SHEREIQI', preparedAt: at, checker: '', approvedBy: 'WILFRED', approvedAt: at, issuedAt: at, issuedBy: 'SALIM', comments: '', snapshot: '', file: { ...version, ...report } }], ...extra };
   const job = { ...sampleJob, id: jobId, jobNumber: jobId, globalSequence: seq, status: 'Completed', operations };
   await DB.prepare('INSERT INTO jobs (id, job_number, payload, revision, trashed, updated_by, updated_at) VALUES (?, ?, ?, 1, 0, ?, ?)').bind(jobId, jobId, JSON.stringify(job), 'SALIM', at).run();
   return { job, run: (commands, revision) => call('operations', 'POST', '/', { cookie: salim, params: { id: jobId }, json: { commands, revision } }),
@@ -371,6 +371,19 @@ test('closing: refused while OneDrive is disconnected and a file is waiting; the
   assert.equal(ms.calls.length, copies);
   await connectAgain();
   assert.equal((await j.run(close, 1)).status, 200);
+});
+
+test('closing a correction: refused while the revised report is not confirmed on OneDrive, although the client approval was recorded before', async () => {
+  const approved = { version: 1, status: 'Approved', text: 'S', preparedBy: 'MOHSIN', preparedAt: at, checker: '', approvedBy: 'SALIM', approvedAt: at, comments: '', snapshot: '' };
+  const j = await issuedJob('OM-P-26-953', 953, { report: await storedOnly('Revision-2.pdf'), extra: { scopeConfirmedAt: at, dispatchedAt: at, dispatchedBy: 'SALIM', samplingReports: [approved], clientDisposal: { by: 'SALIM', at: '2026-01-01T08:00:00.000Z' },
+    corrections: [{ id: 'COR-1', reason: 'Client query.', changes: 'Revise.', testIds: [], openedBy: 'MA001', openedAt: at, status: 'Open' }] } });
+  const run = (revision) => call('operations', 'POST', '/', { cookie: ma, params: { id: 'OM-P-26-953' }, json: { commands: [{ type: 'correction-close', id: 'COR-1', outcome: 'Revised.' }], revision } });
+  ms.down = true;
+  const refused = await run(1);
+  assert.equal(refused.status, 422, JSON.stringify(refused.data)); assert.match(refused.data.error, /Revision-2\.pdf/);
+  ms.down = false;
+  assert.equal((await run(1)).status, 200);
+  assert.equal((await j.stored()).operations.corrections[0].status, 'Closed');
 });
 
 test('not configured: Workflow VAPS works as before and no Microsoft service is contacted', async () => {

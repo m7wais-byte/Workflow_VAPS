@@ -1,5 +1,5 @@
 import type { JobRecord } from './page';
-import { openCorrection, operationComplete, DATA_REVIEW_NEXT, dataReviewers, phase2Undecided, phase2Ready, samplingWorkers, samplingStarted, jobFinished, issuePending, jobCylinderSerials, operationsFor, samplingStatus, latestData, latest, labStatus, isDraft, canSeeDraft, samplingTeam, samplingApproved, finalReady, testsAwaitingQcApproval, assignmentEngineers, actorRoles, hasAccess, streamLead, additionalWorkPending, unplannedValidation, type Actor, type ActivityRecord, type Stream } from './operations-model';
+import { openCorrection, managesCorrections, operationComplete, DATA_REVIEW_NEXT, dataReviewers, phase2Undecided, phase2Ready, samplingWorkers, samplingStarted, jobFinished, issuePending, jobCylinderSerials, operationsFor, samplingStatus, latestData, latest, labStatus, isDraft, canSeeDraft, samplingTeam, samplingApproved, finalReady, testsAwaitingQcApproval, assignmentEngineers, actorRoles, hasAccess, streamLead, additionalWorkPending, unplannedValidation, type Actor, type ActivityRecord, type Stream } from './operations-model';
 import { containerLabel } from './sample-container';
 import { addDays as addDaysIso } from './local-date';
 import { administratorId, type Responsibilities } from './authorization';
@@ -80,7 +80,7 @@ export const sortItems = (items: WorkItem[], isNew: (i: WorkItem) => boolean) =>
 });
 const areaOf = (key: string, stream?: Stream): Area => key.startsWith('draft:') ? 'Job setup' : /^(sampling|data-review|report-prep|report-review|report-fix):/.test(key) ? 'Sampling' : /^(scope|additions):/.test(key) ? 'Scope' : /^final/.test(key) ? 'Final report' : key.startsWith('qc:') ? 'QC' : stream || 'PVT';
 /** Short employee responsibility labels, from configured duties. */
-export const dutyLabel: Record<string, string> = { scopeSelector: 'Scope selection', samplingApproval: 'Sampling approval', pvtSupervisor: 'PVT Supervisor', pvtTeamLead: 'PVT Team Lead', chemicalTeamLead: 'Chemistry Team Lead', reporting: 'Final report preparation', finalApproval: 'Final report approval', qcReviewer: 'QC review' };
+export const dutyLabel: Record<string, string> = { scopeSelector: 'Scope selection', samplingApproval: 'Sampling approval', pvtSupervisor: 'PVT Supervisor', pvtTeamLead: 'PVT Team Lead', chemicalTeamLead: 'Chemistry Team Lead', reporting: 'Final report preparation', finalApproval: 'Final report approval', qcReviewer: 'QC review', correctionApproval: 'Correction Approval' };
 
 export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
   const roles = actorRoles(actor), me = actor.id, name = (id?: string) => actor.employees.find((e) => e.id === id)?.name || 'Not assigned';
@@ -202,13 +202,23 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
       if (final?.status === 'Awaiting Approval') wait({ ...base, key: `w-final:${job.id}`, what: `Final laboratory report v${final.version}`, waitingOn: roles.finalApproval ? name(roles.finalApproval) : 'Final approval (not configured)', blocked: roles.finalApproval ? undefined : 'finalApproval', since: final.submittedAt, open: { tab: 'reporting' } });
     }
     if (final?.status === 'Awaiting Approval' && !roles.finalApproval) block('finalApproval', 'A submitted final laboratory report is waiting for a final approver.', job);
-    // Correction/Revision: the Administrator closes it once every reopened test is QC approved again.
+    // Correction/Revision: the Correction Approval holder closes it once the revision is approved and issued. MA001 follows
+    // it too when MA001 opened it or nobody holds the duty, and alone decides requests to add a test or other work.
     const correction = openCorrection(job);
-    if (correction && me === administratorId) {
-      const left = o.activities.filter((a) => a.required && a.status !== 'Completed').length, key = `w-correction:${correction.id}:${job.id}`;
-      if (left) wait({ ...base, key, what: `${correction.id} · ${left} test(s) being corrected or approved again`, waitingOn: 'The laboratory teams', since: correction.openedAt, open: { tab: 'overview' } });
-      else if (!operationComplete(job)) wait({ ...base, key, what: `${correction.id} · final report revision v${final?.version ?? 1} to be approved`, waitingOn: final?.status === 'Awaiting Approval' ? name(roles.finalApproval) : name(roles.reporting), since: correction.openedAt, open: { tab: 'reporting' } });
-      else add({ ...base, role: 'Correction/Revision', button: `Close ${correction.id}`, key: `correction:${correction.id}:${job.id}`, kind: 'task', action: `Close ${correction.id}: the corrected work and the revised final report are approved`, status: 'Correction open', events: [], open: { tab: 'overview' } });
+    if (correction) {
+      const closer = roles.correctionApproval === me ? managesCorrections(actor) : me === administratorId && (!roles.correctionApproval || correction.openedBy === me);
+      const pending = (correction.requests || []).filter((q) => q.status === 'Pending');
+      for (const q of pending) {
+        if (me === administratorId) add({ ...base, role: 'Correction/Revision', button: 'Decide the request', key: `correction-request:${q.id}:${job.id}`, kind: 'review', action: `${correction.id}: ${q.what}`, status: 'Approval requested', comment: q.reason, from: q.by, fromLabel: 'Requested by', events: [], open: { tab: 'overview' } });
+        else if (q.by === me) wait({ ...base, key: `w-correction-request:${q.id}:${job.id}`, what: `${correction.id} · ${q.what}`, waitingOn: name(administratorId), since: q.at, open: { tab: 'overview' } });
+      }
+      if (closer) {
+        const left = o.activities.filter((a) => a.required && a.status !== 'Completed').length, key = `w-correction:${correction.id}:${job.id}`;
+        if (left) wait({ ...base, key, what: `${correction.id} · ${left} test(s) being corrected or approved again`, waitingOn: 'The laboratory teams', since: correction.openedAt, open: { tab: 'overview' } });
+        else if (!operationComplete(job)) wait({ ...base, key, what: `${correction.id} · final report revision v${final?.version ?? 1} to be approved`, waitingOn: final?.status === 'Awaiting Approval' ? name(roles.finalApproval) : name(roles.reporting), since: correction.openedAt, open: { tab: 'reporting' } });
+        else if (!final?.issuedAt) wait({ ...base, key, what: `${correction.id} · final report revision v${final?.version} to be issued to the client`, waitingOn: roles.clientApproval ? name(roles.clientApproval) : 'The job coordinator', since: final?.approvedAt, open: { tab: 'overview' } });
+        else if (!pending.length) add({ ...base, role: 'Correction/Revision', button: `Close ${correction.id}`, key: `correction:${correction.id}:${job.id}`, kind: 'task', action: `Close ${correction.id}: the revised final report is approved and issued`, status: 'Correction open', events: [], open: { tab: 'overview' } });
+      }
     }
     if (final?.status === 'Awaiting Approval' && roles.finalApproval === me && hasAccess(actor, 'analysis')) add({ ...base, role: 'Final report approval', button: 'Approve final report', key: `final-approve:${job.id}`, kind: 'review', action: `Approve final laboratory report v${final.version}`, status: 'Awaiting final approval', due: job.dueDate || undefined, from: final.preparedBy, fromLabel: 'Prepared by', events: [], open: { tab: 'reporting' } });
     // Coming up: real responsibilities on this job that are not this employee's turn yet. No approval button before its prerequisites.

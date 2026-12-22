@@ -18,7 +18,7 @@ type Props = { job: JobRecord; actor: Actor; onCommand: (c: Command) => void; on
  */
 export function briefingState(job: JobRecord): { label: string; tone: "st-completed" | "st-in-progress" | "st-not-started"; line: string } {
   const o = operationsFor(job), correction = openCorrection(job);
-  if (correction) return { label: `Correction open · ${correction.id}`, tone: "st-in-progress", line: `Correction/Revision opened by the Administrator: ${correction.reason}` };
+  if (correction) return { label: `Correction open · ${correction.id}`, tone: "st-in-progress", line: `Correction/Revision open: ${correction.reason}` };
   if (jobFinished(job)) return issuePending(job)
     ? { label: "Completed · report not issued", tone: "st-completed", line: "The job is completed. The final report is approved and waits to be issued to the client." }
     : { label: "Completed", tone: "st-completed", line: "The job is completed." };
@@ -107,10 +107,11 @@ export function CylinderRelease({ job, actor, onCommand }: Omit<Props, "onStarte
   const o = operationsFor(job), serials = jobCylinderSerials(job);
   const name = (id?: string) => actor.employees.find((e) => e.id === id)?.name || "Not recorded";
   if (!jobFinished(job)) return null;
-  if (!serials.length && o.clientDisposal) return <section className="panel ops-panel cyl-release is-done"><h2>Client approved · samples disposed</h2><p>Client approval of the final report and the sample disposal instruction recorded by {name(o.clientDisposal.by)} on {ukDateTime(o.clientDisposal.at)}{o.clientDisposal.note ? ": " + o.clientDisposal.note : ""}. This job holds no cylinders.</p></section>;
+  // A revision approved after the client's approval was recorded still has to be issued, so that step comes first.
+  if (!issuePending(job) && !serials.length && o.clientDisposal) return <section className="panel ops-panel cyl-release is-done"><h2>Client approved · samples disposed</h2><p>Client approval of the final report and the sample disposal instruction recorded by {name(o.clientDisposal.by)} on {ukDateTime(o.clientDisposal.at)}{o.clientDisposal.note ? ": " + o.clientDisposal.note : ""}. This job holds no cylinders.</p></section>;
   const rel = o.cylindersReleased;
   const canRelease = hasAccess(actor, "createJob") || actor.id === o.dispatchedBy;
-  if (rel) return <section className="panel ops-panel cyl-release is-done"><h2>Cylinders released</h2><p>{name(rel.by)} released {serials.length} cylinder{serials.length === 1 ? "" : "s"} on {ukDateTime(rel.at)}: {serials.join(", ")}. {rel.assignee ? name(rel.assignee) + " releases and redresses them (dispose, clean, certify, pressure test) in" : "The sampling team collects, cleans, certifies and checks them in"} <a href="#sampling">Sampling → Cylinders</a>.</p></section>;
+  if (rel && !issuePending(job)) return <section className="panel ops-panel cyl-release is-done"><h2>Cylinders released</h2><p>{name(rel.by)} released {serials.length} cylinder{serials.length === 1 ? "" : "s"} on {ukDateTime(rel.at)}: {serials.join(", ")}. {rel.assignee ? name(rel.assignee) + " releases and redresses them (dispose, clean, certify, pressure test) in" : "The sampling team collects, cleans, certifies and checks them in"} <a href="#sampling">Sampling → Cylinders</a>.</p></section>;
   const release = () => { try { onCommand({ type: "release-cylinders", note, assignee }); setError(""); } catch (e) { setError((e as Error).message); } };
   const client = o.clientDisposal;
   const issued = finalIssued(job);

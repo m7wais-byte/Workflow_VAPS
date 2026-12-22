@@ -365,7 +365,7 @@ export async function syncJob(env: Record<string, unknown>, db: D1Database, buck
 }
 
 /** Commands that close a job for good. Earlier steps never wait for OneDrive (owner decision, 21 Dec). */
-const closingCommands: Command["type"][] = ["client-disposal"];
+const closingCommands: Command["type"][] = ["client-disposal", "correction-close"];
 
 /** Every file the job record holds, all versions included, with the purpose that decides its folder. An upload that was never attached is not one of them. */
 function attachedFiles(job: JobRecord) {
@@ -404,7 +404,7 @@ export const closingGate = (env: Record<string, unknown>, db: D1Database, bucket
   const missing = await unconfirmedCopies(env, db, bucket, job, who);
   if (!missing.length) return;
   const names = missing.slice(0, 5).map((f) => f.name).join(", ") + (missing.length > 5 ? ` and ${missing.length - 5} more` : "");
-  throw fail(422, `This job cannot be closed yet: ${missing.length} file${missing.length === 1 ? " is" : "s are"} not confirmed on OneDrive (${names}). ${missing[0].message} The files are safe in VAPS Central. Try again in a few minutes; the copy is retried each time.`);
+  throw fail(422, `This cannot be closed yet: ${missing.length} file${missing.length === 1 ? " is" : "s are"} not confirmed on OneDrive (${names}). ${missing[0].message} The files are safe in VAPS Central. Try again in a few minutes; the copy is retried each time.`);
 };
 
 /** What the job page shows. The folder link is shown only to people who can open the job; OneDrive's own sharing decides who can open it. */
