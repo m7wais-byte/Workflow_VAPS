@@ -20,7 +20,7 @@ ENV.MAIL_ALLOWED_RECIPIENTS = [...STAFF.map(emailOf), 'client.contact@client.exa
 
 /* ---------- In-memory Microsoft identity + Graph sendMail ---------- */
 // down: 503 (refused before processing). unsure: 'timeout' (no answer) or a status such as 504: Microsoft may have sent it.
-const graph = { sent: [], tokens: 0, down: false, unsure: null, calls: [], delayMs: 0 };
+const graph = { sent: [], tokens: 0, down: false, refuse: false, unsure: null, calls: [], delayMs: 0 };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
@@ -37,6 +37,7 @@ globalThis.fetch = async (input, init = {}) => {
   assert.equal(init.method, 'POST'); assert.equal(url.pathname, `/v1.0/users/${encodeURIComponent(SENDER)}/sendMail`);
   assert.match(init.headers.Authorization, /^Bearer app-token-\d+$/);
   if (graph.delayMs) await new Promise((ok) => setTimeout(ok, graph.delayMs));
+  if (graph.refuse) return json({ error: { code: 'ErrorInvalidRecipients' } }, 400);
   if (graph.down) return json({ error: { code: 'ServiceUnavailable' } }, 503);
   const body = JSON.parse(init.body);
   if (graph.unsure) {
@@ -359,25 +360,32 @@ test('group invitations: one email per employee even when sent twice at once; re
 
     // Not confirmed is not failed: the group never sends it again, and a refusal does not hide that.
     const unsure = await group('AHAD'); assert.equal(unsure.status, 409); assert.match(unsure.data.error, /not known whether/); assert.equal(to('AHAD').length, 1);
-    assert.deepEqual(['unconfirmed', 'sent', 'active', 'deactivated', 'no-email', 'unavailable'].map(api.status.canInviteInGroup), Array(6).fill(false));
+    assert.deepEqual(['unconfirmed', 'interrupted', 'sent', 'active', 'deactivated', 'no-email', 'unavailable'].map(api.status.canInviteInGroup), Array(7).fill(false));
     // After a person checked, the individual Resend works.
     assert.equal((await invite(ma, 'AHAD')).status, 200); assert.equal(to('AHAD').length, 2); assert.equal(await stateOf('AHAD'), 'sent');
 
     // A definite failure can be sent again, once.
-    await DB.prepare("INSERT INTO mail_outbox (id, dedupe_key, audience, event, employee_id, recipient, subject, status, attempts, last_error, created_at, updated_at) VALUES ('f1', 'f1', 'invite', 'invitation', 'FRESH1', ?, 's', 'failed', 1, 'refused', ?, ?)").bind(emailOf('FRESH1'), new Date().toISOString(), new Date().toISOString()).run();
-    assert.equal(await stateOf('FRESH1'), 'failed'); assert.ok(api.status.isFailedInvitation('failed'));
+    graph.refuse = true; assert.equal((await group('FRESH1')).status, 502); graph.refuse = false;
+    assert.equal((await rows()).filter((r) => r.employee_id === 'FRESH1').at(-1).status, 'failed');
+    assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM invitations i JOIN accounts a ON a.id = i.account_id WHERE a.employee_id = 'FRESH1' AND i.revoked_at IS NULL").first()).n, 0, 'the unsent link is cancelled');
+    assert.equal(await stateOf('FRESH1'), 'failed'); assert.ok(api.status.isFailedInvitation('failed')); assert.equal(to('FRESH1').length, 0);
     assert.equal((await group('FRESH1')).status, 200); assert.equal((await group('FRESH1')).status, 409); assert.equal(to('FRESH1').length, 1);
+    await activate('FRESH1');
     // A blocked address goes through once it is allowed.
     env.MAIL_ALLOWED_RECIPIENTS += ',' + emailOf('FRESH3');
     assert.equal((await group('FRESH3')).status, 200); assert.equal(await stateOf('FRESH3'), 'sent');
 
     // The server stopped between issuing the link and recording the email: nobody knows, so it is not shown as sent.
     await api.auth.createInvitation(DB, { accountId: 'x', employeeId: 'MA001' }, { employeeId: 'FRESH2', employeeName: 'x', email: emailOf('FRESH2') }, 72);
-    assert.equal(await stateOf('FRESH2'), 'unconfirmed'); assert.equal((await group('FRESH2')).status, 409); assert.equal(to('FRESH2').length, 0);
+    assert.equal(await stateOf('FRESH2'), 'interrupted'); assert.equal((await group('FRESH2')).status, 409); assert.equal(to('FRESH2').length, 0);
+
+    const open = { active: false, activatedAt: null, invitedAt: '2026-12-22T01:00:00Z', invitationExpiresAt: '2026-12-25T01:00:00Z' };
+    for (const [status, expected] of [['sent', 'sent'], ['blocked', 'sent'], ['queued', 'interrupted'], ['sending', 'interrupted'], ['failed', 'interrupted']])
+      assert.equal(api.status.invitationState({ eligible: true, email: 'a@b.test', account: open, last: { status, at: '2026-12-22T01:00:01Z' } }), expected, status);
 
     assert.equal((await call('invite', 'GET', '/', { cookie: await as('HUMAID') })).status, 403, 'MA001 only');
     assert.equal((await rows()).filter((r) => r.audience === 'invite' && r.html_body).length, 0, 'no link is stored');
-  } finally { env.MAIL_ALLOWED_RECIPIENTS = ENV.MAIL_ALLOWED_RECIPIENTS; graph.unsure = null; graph.delayMs = 0; }
+  } finally { env.MAIL_ALLOWED_RECIPIENTS = ENV.MAIL_ALLOWED_RECIPIENTS; graph.unsure = null; graph.refuse = false; graph.delayMs = 0; }
 });
 
 test('the sender is fixed to bsg@visionaps.com; email is off until every Graph setting is present', async () => {

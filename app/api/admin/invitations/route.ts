@@ -32,7 +32,7 @@ export function POST(request: Request) {
     if (!configured && mailer.mode !== "test") throw fail(503, "APP_ORIGIN (the dashboard address) is not configured, so no invitation was sent.");
     const dashboard = configured || new URL(request.url).origin;
     const group = body.group === true, unknown = ["uncertain", "sending"].includes((await invitationResults(db, employee.id))[0]?.status);
-    if (group && unknown) throw fail(409, `It is not known whether the last invitation to ${employee.name} was sent, so it was not sent again. Check Sent Items, then use Resend invitation.`);
+    if (group && unknown) throw fail(409, `It is not known whether the last invitation to ${employee.name} was sent, so the group did not send another. Use Resend invitation for this employee.`);
     if (mailer.mode !== "test" && typeof body.email === "string" && !recipientAllowed(env, body.email)) {
       // An earlier result that is still unknown stays on record until someone has checked it.
       if (!unknown && validEmail(normalizeEmail(body.email))) await recordInvitation(db, { employeeId: employee.id, recipient: body.email, subject: INVITATION_SUBJECT, status: "blocked", error: RECIPIENT_BLOCKED });

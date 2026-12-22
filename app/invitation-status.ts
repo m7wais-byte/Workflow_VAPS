@@ -3,7 +3,11 @@
  * email. Used by Settings → Sign-in accounts to choose who a group send may include. The server enforces the same
  * rules on every send (app/api/admin/invitations/route.ts).
  */
-export type InvitationState = "active" | "deactivated" | "sent" | "unconfirmed" | "failed" | "blocked" | "expired" | "no-email" | "not-invited" | "unavailable";
+export type InvitationState = "active" | "deactivated" | "sent" | "unconfirmed" | "interrupted" | "failed" | "blocked" | "expired" | "no-email" | "not-invited" | "unavailable";
+/**
+ * unconfirmed: Microsoft did not answer. The email may have arrived, but its link was cancelled, so a new one is needed.
+ * interrupted: the server stopped part-way. The link still works, but nobody knows whether its email went out.
+ */
 export type InvitationFacts = {
   /** The employee may be invited at all: an active employee record that is not the Administrator. */
   eligible: boolean;
@@ -18,9 +22,9 @@ export function invitationState({ eligible, email, account, last }: InvitationFa
   if (!eligible) return "unavailable";
   if (last?.status === "uncertain") return "unconfirmed";
   if (account?.invitationExpiresAt) {
-    // A link that works, with no finished email recorded for it: the server stopped part-way, so nobody knows.
-    const recorded = last && last.status !== "sending" && last.at >= (account.invitedAt || "");
-    return recorded ? "sent" : "unconfirmed";
+    // "blocked" is a later resend that was refused before anything changed: the earlier link still works.
+    const recorded = last && ["sent", "blocked"].includes(last.status) && last.at >= (account.invitedAt || "");
+    return recorded ? "sent" : "interrupted";
   }
   if (last?.status === "sending") return "unconfirmed";
   if (!email.trim()) return "no-email";
@@ -29,7 +33,7 @@ export function invitationState({ eligible, email, account, last }: InvitationFa
   return account?.invitedAt ? "expired" : "not-invited";
 }
 
-/** A group send may include these. "unconfirmed" is left out: that email may have arrived, so a person checks first. */
+/** A group send may include these. "unconfirmed" and "interrupted" are left out: that email may have arrived, so a person decides. */
 export const canInviteInGroup = (state: InvitationState) => ["not-invited", "failed", "blocked", "expired"].includes(state);
 /** What "Select failed" picks. */
 export const isFailedInvitation = (state: InvitationState) => state === "failed" || state === "blocked";

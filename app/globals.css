@@ -4037,6 +4037,7 @@ button.wb-cell { cursor:pointer; } button.wb-cell:hover { background:rgba(11,136
 .account-settings .role-legend { margin-top:8px; font-size:.8125rem; color:#4f6772; }
 .account-settings select { max-width:160px; }
 .group-invite { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:4px 0 14px; }
+.group-invite p { flex-basis:100%; margin:0; font-size:.8125rem; }
 .group-invite strong { margin-right:4px; font-size:.875rem; }
 .account-settings .temp-password ul { margin:8px 0; padding-left:18px; font-size:.875rem; }
 .account-settings .temp-password li { margin:4px 0; }

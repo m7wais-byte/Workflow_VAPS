@@ -70,7 +70,7 @@ export function AccountSettings({ employees, meAccountId, positionOf, isAdminist
     }
     setPicked([]); await reload(); setBusy("");
   }
-  const invite = (e: Employee, a?: Account) => { if (stateOf(e) === "unconfirmed" && !window.confirm(`It is not known whether the last invitation to ${e.name} was sent. Check the Sent Items of the sending mailbox first. Send a new invitation now? Any earlier link stops working.`)) return; return run("invite:" + e.id, async () => {
+  const invite = (e: Employee, a?: Account) => { if (stateOf(e) === "interrupted" && !window.confirm(`It is not known whether the last invitation to ${e.name} was sent. If it is in the Sent Items of the sending mailbox, its link works and nothing more is needed. Send a new invitation anyway? The earlier link stops working.`)) return; return run("invite:" + e.id, async () => {
     const r = await api<{ email: string; expiresAt: string; testLink?: string }>("/api/admin/invitations", { method: "POST", json: { employeeId: e.id, email: emailFor(e, a) } });
     setSent({ employee: e.name, email: r.email, expiresAt: r.expiresAt, testLink: r.testLink });
     const { [e.id]: _done, ...rest } = emails; void _done; setEmails(rest);
@@ -91,6 +91,7 @@ export function AccountSettings({ employees, meAccountId, positionOf, isAdminist
     if (!window.confirm(label)) return;
     void run(action + ":" + account.id, async () => {
       const r = await api<{ temporaryPassword?: string }>(`/api/admin/accounts/${encodeURIComponent(account.id)}`, { method: "POST", json: { action } });
+      if (action !== "reactivate") setShowSessions("");
       if (r.temporaryPassword) setIssued({ username: account.employeeId, temporaryPassword: r.temporaryPassword, employee: who });
       else setMessage(action === "revoke-sessions" ? `${who} was signed out of every device.` : action === "deactivate" ? `${who} was deactivated.` : `${who} was reactivated.`);
     });
@@ -100,7 +101,8 @@ export function AccountSettings({ employees, meAccountId, positionOf, isAdminist
       const last = lastResult.get(e.id), state = stateOf(e);
       if (!isAdministrator) return !a ? <>Not invited</> : a.invitationExpiresAt ? <>Invitation sent<small>Link expires {ukDateTime(a.invitationExpiresAt)}</small></> : <>Invitation expired</>;
       if (state === "sent") return <>Invitation sent<small>Link expires {ukDateTime(a!.invitationExpiresAt!)}</small></>;
-      if (state === "unconfirmed") return <><strong>Not confirmed</strong><small>The last invitation may have been sent. Check Sent Items before sending again.</small></>;
+      if (state === "unconfirmed") return <><strong>Not confirmed</strong><small>The last email may have arrived, but its link was cancelled. Use Resend invitation, and tell the employee to use the newest email.</small></>;
+      if (state === "interrupted") return <><strong>Not confirmed</strong><small>The link works, but its email may not have been sent. If it is not in Sent Items, use Resend invitation.</small></>;
       if (state === "failed") return <><strong>Invitation failed</strong><small>{last?.error || "It was not sent."} {last && ukDateTime(last.at)}</small></>;
       if (state === "blocked") return <><strong>Not sent</strong><small>The address was not on the allowed recipients list. {last && ukDateTime(last.at)}</small></>;
       if (state === "expired") return <>Invitation expired or cancelled<small>Send a new invitation</small></>;
@@ -125,6 +127,7 @@ export function AccountSettings({ employees, meAccountId, positionOf, isAdminist
       <button type="button" className="outline-button" disabled={!!busy || !failed.length} onClick={() => pick(failed)}>Select failed ({failed.length})</button>
       <button type="button" className="outline-button" disabled={!!busy || !chosen.length} onClick={() => pick([])}>Clear</button>
       <button type="button" className="primary-button" disabled={!!busy || !chosen.length} onClick={() => { setConfirming(true); setOutcomes(null); }}>Send {chosen.length || ""} invitation{chosen.length === 1 ? "" : "s"}…</button>
+      <p className="muted-text">Employees who already have an account are not invited again. They set a password with Forgot your password on the sign-in page.</p>
     </div>}
     {confirming && !!chosen.length && <div className="temp-password" role="dialog" aria-label="Confirm invitations"><h3>Send {chosen.length} invitation{chosen.length === 1 ? "" : "s"}?</h3>
       <p>One email to each employee below. The links open <strong>{invitations.dashboard || (typeof window === "undefined" ? "" : window.location.origin)}</strong>{invitations.mail === "test" ? " (test mail mode: nothing is really sent)" : ""}.</p>
@@ -154,7 +157,7 @@ export function AccountSettings({ employees, meAccountId, positionOf, isAdminist
           </>}
           {a && pending && a.invitationExpiresAt && isAdministrator && <button type="button" disabled={!!busy} onClick={() => act(a, "deactivate")}>Cancel invitation</button>}
         </div></td>
-      </tr>{a && showSessions === a.id && <tr className="session-row"><td colSpan={columns}><SessionList key={a.id + ":" + a.activeSessions} accountId={a.id} who={e.name} onChanged={() => void reload()} /></td></tr>}</Fragment>; })}
+      </tr>{a && showSessions === a.id && <tr className="session-row"><td colSpan={columns}><SessionList key={a.id} accountId={a.id} who={e.name} onChanged={() => void reload()} /></td></tr>}</Fragment>; })}
     </tbody></table></div>}
   </section>
   {isAdministrator && <EmailLog />}</>;

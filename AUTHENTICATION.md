@@ -67,7 +67,9 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 - **Group invitations** (MA001): tick employees, or use *Select not invited* / *Select failed*, then confirm the list of names and addresses. Nobody is ticked in advance, so a limited trial is a matter of ticking a few. One request per employee is sent in turn; a failure is noted and the rest continue.
   - The result of every invitation email is kept in the send log (`mail_outbox`, without the link) and decides who can be ticked again: not invited, failed, blocked by the recipient list, or expired.
   - An employee with a working link is never sent a second one by a group send, even from two tabs at once (the server decides in one statement). *Resend invitation* on one employee still replaces the link on purpose.
-  - **Not confirmed** means Microsoft did not answer or the server stopped part-way. The email may have arrived, so a group send leaves it out. Check Sent Items, then use *Resend invitation*.
+  - **Not confirmed** is left out of group sends, because that email may have arrived. There are two cases, and the screen says which:
+    - Microsoft did not answer: the link was cancelled, so even a delivered email no longer works. Use *Resend invitation* and tell the employee to use the newest email.
+    - The server stopped part-way: the link still works. If the email is in Sent Items nothing more is needed; otherwise use *Resend invitation*.
   - An account that was ever activated cannot be invited, including accounts created directly with a temporary password. Those employees use *Forgot your password*.
 - The account stays **inactive until the employee sets their own password** from the link. Then they are signed in, and afterwards sign in with their **work email or employee ID** (any capitalisation) and that password.
 - **Employee IDs:** existing employees keep their fixed IDs (SALIM, MA001, …). A new employee added in Settings → Employees gets the next free fixed ID (`VAPS-001`, `VAPS-002`, …), shown read-only and never changed; IDs that differ only by capitalisation are refused. The free-text field formerly labelled "Employee ID" is now "Staff code".
