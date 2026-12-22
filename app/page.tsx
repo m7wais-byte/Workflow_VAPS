@@ -62,6 +62,7 @@ import { jobIntent, onSync, allJobNumbers } from "./workspace-sync";
 import { SaveIndicator } from "./save-indicator";
 import { AuthGate, PasswordChangeForm, type SessionProps } from "./auth-gate";
 import { AccountSettings } from "./account-settings";
+import { SessionList } from "./session-list";
 
 /** Workspace storage: browser storage in the GitHub Pages demo, the server-backed workspace in the Sites edition. */
 const store = () => appStorage() as StorageLike;
@@ -2124,6 +2125,7 @@ function Workspace({ session }: { session?: SessionProps }) {
                 <section className="panel"><div className="panel-heading"><span className="section-number">01</span><div><h2>My jobs</h2><p>Jobs where you hold a responsibility, and your part in each.</p></div></div><div className="profile-work-list">{inbox.map((row) => <article key={row.jobId}><div><strong>{row.jobNumber}</strong><span>{row.client}</span></div><div><span className="stage-chip">{row.stage}</span><small>{row.roles.join(" · ")}</small></div></article>)}{!inbox.length && <p>No jobs currently include a responsibility of yours.</p>}</div></section>
                 <section className="panel"><div className="panel-heading"><span className="section-number">02</span><div><h2>Activity history</h2><p>Your recent recorded actions.</p></div></div><div className="profile-history">{myActivities.slice(0, 8).map((item) => <article key={item.id}><span className="timeline-dot" /><div><strong>{item.action}</strong><p>{item.jobId}</p><small>{formatDateTime(item.timestamp)}</small></div></article>)}</div></section>
                 {session && <section className="panel profile-password"><div className="panel-heading"><span className="section-number">03</span><div><h2>Sign-in &amp; password</h2><p>Signed in as <strong>{session.me.username}</strong>. Changing your password signs you out on every other device.</p></div></div><PasswordChangeForm key={passwordFormKey} username={session.me.username} onChanged={() => { setPasswordFormKey((k) => k + 1); setNotice("Password changed. Your other sessions were signed out."); }} /></section>}
+                {session && <section className="panel profile-sessions"><div className="panel-heading"><span className="section-number">04</span><div><h2>Your devices</h2><p>Where your account is signed in now. End any session you do not recognise, then change your password.</p></div></div><SessionList key={passwordFormKey} /></section>}
               </div>
             </>
           ) : workspaceView === "requests" ? (

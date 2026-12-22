@@ -158,6 +158,23 @@ export async function deliver(env: Record<string, unknown>, db: D1Database, q: Q
   return attempt(env, db, row, q.mail, at);
 }
 
+/**
+ * Records an invitation result that did not go through deliver(): refused by the recipient list before an account or
+ * link was created, or captured in test mode. The one-time link is never stored.
+ */
+export async function recordInvitation(db: D1Database, q: { employeeId: string; recipient: string; subject: string; status: "blocked" | "sent"; error?: string }, at = new Date().toISOString()) {
+  await db.prepare(`INSERT INTO mail_outbox (id, dedupe_key, audience, event, employee_id, recipient, subject, status, attempts, last_error, created_at, sent_at, updated_at) VALUES (?, ?, 'invite', 'invitation', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), `invite:${q.employeeId}:${crypto.randomUUID()}`, q.employeeId, q.recipient.trim().toLowerCase(), q.subject, q.status, q.status === "sent" ? 1 : 0, q.error ?? null, at, q.status === "sent" ? at : null, at).run();
+}
+export type InvitationResult = { employeeId: string; recipient: string; status: string; error: string | null; at: string };
+/** The latest invitation email of each employee, with its recorded outcome. */
+export async function invitationResults(db: D1Database, employeeId?: string): Promise<InvitationResult[]> {
+  const { results } = await db.prepare(`SELECT employee_id, recipient, status, last_error, created_at FROM mail_outbox m WHERE audience = 'invite' AND employee_id IS NOT NULL ${employeeId ? "AND employee_id = ?" : ""}
+    AND rowid = (SELECT n.rowid FROM mail_outbox n WHERE n.audience = 'invite' AND n.employee_id = m.employee_id ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)`)
+    .bind(...(employeeId ? [employeeId] : [])).all<{ employee_id: string; recipient: string; status: string; last_error: string | null; created_at: string }>();
+  return results.map((r) => ({ employeeId: r.employee_id, recipient: r.recipient, status: r.status, error: r.last_error, at: r.created_at }));
+}
+
 /** A row left in "sending" longer than this (the worker stopped mid-send) can be retried by MA001. */
 export const STALE_SENDING_MS = 10 * 60_000;
 const staleBefore = (at: string) => new Date(new Date(at).getTime() - STALE_SENDING_MS).toISOString();

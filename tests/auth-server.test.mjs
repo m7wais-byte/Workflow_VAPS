@@ -16,12 +16,13 @@ globalThis.__vapsTestEnv = { DB, FILES, AUTH_SESSION_IDLE_MINUTES: '60', AUTH_SE
 // Bundle the route handlers as the Sites build does (import.meta.env defined → Sites edition), with the Worker env stubbed.
 const routes = {
   login: 'app/api/auth/login/route.ts', logout: 'app/api/auth/logout/route.ts', session: 'app/api/auth/session/route.ts', password: 'app/api/auth/password/route.ts',
+  sessions: 'app/api/auth/sessions/route.ts',
   accounts: 'app/api/admin/accounts/route.ts', account: 'app/api/admin/accounts/[id]/route.ts', workspace: 'app/api/workspace/route.ts', record: 'app/api/workspace/records/[key]/route.ts',
   job: 'app/api/jobs/[id]/route.ts', operations: 'app/api/jobs/[id]/operations/route.ts', trash: 'app/api/jobs/[id]/trash/route.ts', activities: 'app/api/activities/route.ts',
   files: 'app/api/files/route.ts', file: 'app/api/files/[id]/route.ts', requests: 'app/api/requests/route.ts', summary: 'app/api/job-summary/[id]/route.ts',
 };
 const entry = Object.entries(routes).map(([name, path]) => `export * as ${name} from ${JSON.stringify('./' + path)};`).join('\n')
-  + '\nexport * as auth from "./server/auth.ts";\nexport { buildDemoJobs, demoConfiguration } from "./app/demo-data.ts";';
+  + '\nexport * as auth from "./server/auth.ts";\nexport * as http from "./server/http.ts";\nexport { buildDemoJobs, demoConfiguration } from "./app/demo-data.ts";';
 const stub = { name: 'workers-env', setup(b) { b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'env', namespace: 'stub' })); b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const env = globalThis.__vapsTestEnv;' })); } };
 const out = await build({ stdin: { contents: entry, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'silent', plugins: [stub], define: { 'import.meta.env': '{}' }, jsx: 'automatic' });
 const api = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
@@ -38,6 +39,7 @@ async function call(route, method, path, { json, cookie, params = {}, origin = O
   const text = await response.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
   return { status: response.status, data, setCookie: response.headers.get('Set-Cookie') || '', headers: response.headers };
 }
+const hashOf = async (cookie) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cookie.split('=')[1]))).toString('hex');
 const cookieOf = (setCookie) => setCookie.split(';')[0];
 const admin = { accountId: 'bootstrap', employeeId: 'MA001' };
 const accounts = {};
@@ -124,6 +126,57 @@ test('sessions expire after the absolute limit and after inactivity', async () =
   for (const cookie of [absolute, idle]) { const r = await call('workspace', 'GET', '/api/workspace', { cookie }); assert.deepEqual([r.status, r.data.reason], [401, 'expired']); assert.match(r.setCookie, /Max-Age=0/); }
 });
 
+test('sessions: listed with their device, ended one at a time, only within the right account; idle ones are neither listed nor counted', async () => {
+  const idOf = (list, current) => list.find((x) => x.current === current).id;
+  const phone = await signIn('NASSER'), laptop = await signIn('NASSER'), ma = await signIn('MA001');
+  await DB.prepare("UPDATE sessions SET revoked_at = 'x' WHERE account_id = ? AND id_hash NOT IN (?, ?)").bind(accounts.NASSER.id, await hashOf(phone), await hashOf(laptop)).run();
+  const mine = (await call('sessions', 'GET', '/', { cookie: laptop })).data.sessions;
+  assert.equal(mine.length, 2); assert.equal(mine.filter((x) => x.current).length, 1);
+  assert.ok(mine.every((x) => !JSON.stringify(x).includes(phone.split('=')[1]) && x.id.length === 16));
+  // Another employee can neither end it nor see it; the account never comes from the request.
+  const salim = await signIn('SALIM');
+  assert.equal((await call('sessions', 'POST', '/', { cookie: salim, json: { sessionId: idOf(mine, false), accountId: accounts.NASSER.id } })).status, 404);
+  assert.equal((await call('account', 'GET', '/', { cookie: salim, params: { id: accounts.NASSER.id } })).status, 403);
+  assert.equal((await call('account', 'POST', '/', { cookie: salim, params: { id: accounts.NASSER.id }, json: { action: 'end-session', sessionId: idOf(mine, false) } })).status, 403);
+  // The administrator's id must belong to the account named in the address.
+  assert.equal((await call('account', 'POST', '/', { cookie: ma, params: { id: accounts.SALIM.id }, json: { action: 'end-session', sessionId: idOf(mine, false) } })).status, 404);
+  assert.equal((await call('workspace', 'GET', '/', { cookie: phone })).status, 200);
+  // The session in use is ended with Sign out, not here.
+  assert.equal((await call('sessions', 'POST', '/', { cookie: laptop, json: { sessionId: idOf(mine, true) } })).status, 400);
+  assert.equal((await call('sessions', 'POST', '/', { cookie: laptop, json: { sessionId: '%' } })).status, 400);
+  // Ending one leaves the other working.
+  assert.equal((await call('sessions', 'POST', '/', { cookie: laptop, json: { sessionId: idOf(mine, false) } })).status, 200);
+  assert.equal((await call('workspace', 'GET', '/', { cookie: phone })).data.reason, 'revoked');
+  assert.equal((await call('workspace', 'GET', '/', { cookie: laptop })).status, 200);
+  // Administrator ends the remaining one.
+  const seen = (await call('account', 'GET', '/', { cookie: ma, params: { id: accounts.NASSER.id } })).data.sessions;
+  assert.equal(seen.length, 1); assert.equal(seen[0].current, false);
+  assert.equal((await call('account', 'POST', '/', { cookie: ma, params: { id: accounts.NASSER.id }, json: { action: 'end-session', sessionId: seen[0].id } })).status, 200);
+  assert.equal((await call('workspace', 'GET', '/', { cookie: laptop })).data.reason, 'revoked');
+  const audits = (await DB.prepare("SELECT action, detail FROM audit_log WHERE action LIKE '%session_ended'").all()).results;
+  assert.deepEqual(audits.map((x) => x.action).sort(), ['account.session_ended', 'auth.session_ended']); assert.ok(audits.every((x) => !x.detail.includes(seen[0].id)));
+  // Idle past the limit: refused by the server, so it is not shown or counted as active.
+  const idle = await signIn('NASSER');
+  const count = async () => (await call('accounts', 'GET', '/', { cookie: ma })).data.accounts.find((x) => x.id === accounts.NASSER.id).activeSessions;
+  assert.equal(await count(), 1);
+  await DB.prepare('UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?').bind(new Date(Date.now() - 24 * 3_600_000).toISOString(), await hashOf(idle)).run();
+  assert.equal(await count(), 0);
+  assert.equal((await call('account', 'GET', '/', { cookie: ma, params: { id: accounts.NASSER.id } })).data.sessions.length, 0);
+  // All others at once.
+  const a = await signIn('NASSER'), b = await signIn('NASSER'), c = await signIn('NASSER');
+  assert.equal((await call('sessions', 'POST', '/', { cookie: c, json: { others: true } })).status, 200);
+  assert.deepEqual([(await call('workspace', 'GET', '/', { cookie: a })).status, (await call('workspace', 'GET', '/', { cookie: b })).status, (await call('workspace', 'GET', '/', { cookie: c })).status], [401, 401, 200]);
+});
+
+test('device label: browser and system only', () => {
+  const label = (ua) => api.http.deviceLabel(new Request('https://x.example/', { headers: ua ? { 'User-Agent': ua } : {} }));
+  assert.equal(label('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'), 'Chrome on Windows');
+  assert.equal(label('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0'), 'Edge on Windows');
+  assert.equal(label('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'), 'Safari on iPhone');
+  assert.equal(label('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'), 'Chrome on Android');
+  assert.equal(label(''), null);
+});
+
 test('revocation: administrator sign-out, deactivation and an inactive employee record end existing sessions', async () => {
   const cookie = await signIn('HUSSEINI');
   await api.auth.revokeSessionsByAdmin(DB, admin, accounts.HUSSEINI.id);
@@ -167,7 +220,7 @@ test('no session: every internal API refuses access', async () => {
   const id = 'OM-X-26-003';
   for (const [route, method, path, opts] of [['workspace', 'GET', '/api/workspace', {}], ['job', 'PUT', '/api/jobs/' + id, { params: { id }, json: { job: {}, revision: 1 } }], ['operations', 'POST', `/api/jobs/${id}/operations`, { params: { id }, json: { commands: [{ type: 'start-job' }], revision: 1 } }],
     ['record', 'PUT', '/api/workspace/records/vaps-authorization-v1', { params: { key: 'vaps-authorization-v1' }, json: { value: '{}', revision: 0 } }], ['requests', 'GET', '/api/requests', {}], ['file', 'GET', '/api/files/x', { params: { id: crypto.randomUUID() } }],
-    ['accounts', 'GET', '/api/admin/accounts', {}], ['summary', 'PUT', '/api/job-summary/' + crypto.randomUUID(), { params: { id: crypto.randomUUID() }, json: {}, headers: { Authorization: 'Bearer ' + 'a'.repeat(64) } }]])
+    ['accounts', 'GET', '/api/admin/accounts', {}], ['sessions', 'GET', '/api/auth/sessions', {}], ['sessions', 'POST', '/api/auth/sessions', { json: { others: true } }], ['account', 'GET', '/api/admin/accounts/x', { params: { id: 'x' } }], ['account', 'POST', '/api/admin/accounts/x', { params: { id: 'x' }, json: { action: 'end-session' } }], ['summary', 'PUT', '/api/job-summary/' + crypto.randomUUID(), { params: { id: crypto.randomUUID() }, json: {}, headers: { Authorization: 'Bearer ' + 'a'.repeat(64) } }]])
     assert.equal((await call(route, method, path, opts)).status, 401, route);
   const forged = await call('workspace', 'GET', '/api/workspace', { cookie: '__Host-vaps_session=' + 'f'.repeat(64) });
   assert.equal(forged.status, 401);

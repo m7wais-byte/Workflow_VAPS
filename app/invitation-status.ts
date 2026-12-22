@@ -1,0 +1,35 @@
+/**
+ * Where one employee stands with their invitation, from the account and the recorded result of the last invitation
+ * email. Used by Settings → Sign-in accounts to choose who a group send may include. The server enforces the same
+ * rules on every send (app/api/admin/invitations/route.ts).
+ */
+export type InvitationState = "active" | "deactivated" | "sent" | "unconfirmed" | "failed" | "blocked" | "expired" | "no-email" | "not-invited" | "unavailable";
+export type InvitationFacts = {
+  /** The employee may be invited at all: an active employee record that is not the Administrator. */
+  eligible: boolean;
+  email: string;
+  account?: { active: boolean; activatedAt: string | null; invitedAt: string | null; /** Set while a link still works. */invitationExpiresAt: string | null };
+  /** The latest invitation email on record. */
+  last?: { status: string; at: string };
+};
+
+export function invitationState({ eligible, email, account, last }: InvitationFacts): InvitationState {
+  if (account?.activatedAt) return account.active ? "active" : "deactivated";
+  if (!eligible) return "unavailable";
+  if (last?.status === "uncertain") return "unconfirmed";
+  if (account?.invitationExpiresAt) {
+    // A link that works, with no finished email recorded for it: the server stopped part-way, so nobody knows.
+    const recorded = last && last.status !== "sending" && last.at >= (account.invitedAt || "");
+    return recorded ? "sent" : "unconfirmed";
+  }
+  if (last?.status === "sending") return "unconfirmed";
+  if (!email.trim()) return "no-email";
+  if (last?.status === "failed" || last?.status === "queued") return "failed";
+  if (last?.status === "blocked") return "blocked";
+  return account?.invitedAt ? "expired" : "not-invited";
+}
+
+/** A group send may include these. "unconfirmed" is left out: that email may have arrived, so a person checks first. */
+export const canInviteInGroup = (state: InvitationState) => ["not-invited", "failed", "blocked", "expired"].includes(state);
+/** What "Select failed" picks. */
+export const isFailedInvitation = (state: InvitationState) => state === "failed" || state === "blocked";

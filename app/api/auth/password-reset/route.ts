@@ -1,6 +1,6 @@
 import { apiEnv } from "../../../../server/env";
 import { database } from "../../../../server/api";
-import { assertSameOrigin, authConfig, clientAddress, handle, readJson, reply, sessionCookie } from "../../../../server/http";
+import { assertSameOrigin, authConfig, clientAddress, handle, readJson, reply, sessionCookie, deviceLabel } from "../../../../server/http";
 import { resetPasswordWithCode } from "../../../../server/auth";
 import { mailerFrom, passwordChangedMail, recipientAllowed } from "../../../../server/mail";
 import { background } from "../../../../server/background";
@@ -17,7 +17,7 @@ export function POST(request: Request) {
     assertSameOrigin(request, config);
     const body = await readJson<{ identifier?: unknown; code?: unknown; password?: unknown }>(request, 4000);
     const ctx = context((await loadRecords(db)).values);
-    const result = await resetPasswordWithCode(db, config, { identifier: body.identifier, code: body.code, password: body.password, address: clientAddress(request) }, async (id) => employeeActive(ctx, id));
+    const result = await resetPasswordWithCode(db, config, { identifier: body.identifier, code: body.code, password: body.password, address: clientAddress(request), device: deviceLabel(request) }, async (id) => employeeActive(ctx, id));
     const mailer = mailerFrom(env), to = result.email;
     if (mailer && to && recipientAllowed(env, to)) background("password changed notice", () => mailer.send(passwordChangedMail({ to, at: result.changedAt })));
     return reply({ signedIn: true, mustChangePassword: false }, 200, { "Set-Cookie": sessionCookie(request, result.token, result.maxAgeSeconds) });
