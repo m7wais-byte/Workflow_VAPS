@@ -6,7 +6,7 @@
  */
 import type { JobRecord } from './page';
 import { accessRole, administratorId } from './authorization';
-import { applyOperation, operationsFor, canSeeDraft, isDraft, hasAccess, actorRoles, samplingTeam, type Actor, type Command } from './operations-model';
+import { applyOperation, operationsFor, canSeeDraft, isDraft, hasAccess, actorRoles, samplingTeam, streamLead, type Actor, type Command } from './operations-model';
 import { workItems } from './work-items';
 
 export type AccessReason = 'Administrator' | 'Company overview' | 'Job coordinator' | 'Sampling team' | 'Driver' | 'Laboratory assignment' | 'Workflow action'
@@ -57,6 +57,27 @@ export function jobAccessReasons(job: JobRecord, actor: Actor, workJobIds?: Set<
 const directReasons: AccessReason[] = ['Job coordinator', 'Sampling team', 'Driver', 'Laboratory assignment', 'Earlier workflow assignment'];
 
 export const canOpenJob = (job: JobRecord, actor: Actor, workJobIds?: Set<string>) => jobAccessReasons(job, actor, workJobIds).length > 0;
+
+/**
+ * Files of a laboratory test. Workbooks are kept outside VAPS Central (owner decision, 6 Dec), so a workbook file uploaded
+ * before that change opens for the Administrator only. Third-party results (owner decision, 21 Dec) open for the test's
+ * owner (its internal coordinator), that team's lead, the QC reviewer, the final report's preparer and approver, and the
+ * Administrator. Taking part in the job in another way (coordination, sampling, scope, another team, overview) is not enough.
+ * `undefined`: the file is not a laboratory test file (sampling and final report documents keep job access).
+ * The server applies the same rule before releasing any bytes (server/files.ts).
+ */
+export function labFileAccess(job: JobRecord, actor: Actor, fileId: string): { allowed: boolean; external: boolean } | undefined {
+  const a = operationsFor(job).activities.find((x) => (x.files || []).some((f) => f.id === fileId));
+  if (!a) return undefined;
+  const external = !!a.external, me = actor.id;
+  if (me === administratorId) return { allowed: true, external };
+  const roles = actorRoles(actor);
+  const named = [a.owner, roles[streamLead(a.stream)], roles.qcReviewer, roles.reporting, roles.finalApproval].includes(me);
+  return { allowed: external && named && canOpenJob(job, actor), external };
+}
+export const labFileDenied = (external: boolean) => external
+  ? 'Third-party results open only for the test’s coordinator, its team lead, the QC reviewer, the final report preparer and approver, and the Administrator (MA001).'
+  : 'Workbooks are kept outside VAPS Central. This file was uploaded before that change; only the Administrator (MA001) can open it.';
 
 /** Job IDs present anywhere in this employee's work items. */
 export function jobsInWork(work: Pick<ReturnType<typeof workItems>, 'actions' | 'waiting' | 'upcoming' | 'alerts'>): Set<string> {

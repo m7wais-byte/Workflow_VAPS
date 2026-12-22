@@ -14,8 +14,6 @@ export const permissionLabels = {
   employees: 'Manage employees & options',
   authorization: 'Manage authorization',
   tests: 'Manage test catalogue',
-  viewWorkbook: 'View workbook',
-  downloadWorkbook: 'Download workbook',
   jobAccessView: 'View job access (who can work on a job)',
   jobAccessEdit: 'Edit job access (change who can work on a job)',
   jobSections: 'View all job sections (full job record)',
@@ -25,9 +23,12 @@ export const permissionLabels = {
 export type Permission = keyof typeof permissionLabels;
 export type Authorization = Record<Permission, string[]>;
 /** Follow the saved setting for every employee: the administrator's automatic access does not cover them. */
-export const explicitPermissions: Permission[] = ['createJob', 'deleteJobs', 'viewWorkbook', 'downloadWorkbook'];
-/** Uploaded workbooks are opened and downloaded only by these employees by default (Ahmed Al Shereiqi, PVT Team Lead). */
-export const workbookAccessDefault = ['SHEREIQI'];
+export const explicitPermissions: Permission[] = ['createJob', 'deleteJobs'];
+/**
+ * View workbook / Download workbook were removed when workbooks left the system (owner decision, 6 Dec). Settings saved
+ * before still contain them; reading ignores them and the next save drops them.
+ */
+export const retiredPermissions = ['viewWorkbook', 'downloadWorkbook'];
 /**
  * There is no shared Driver permission profile; permissions are per employee. Drivers added later
  * receive only job details, and driver actions are authorized by the job's driver assignment.
@@ -42,7 +43,7 @@ export const jobAccessDefault = ['SALIM'];
 export const requestsOverviewDefault = [...companyOverviewDefault, 'SHEREIQI'];
 export function defaultAuthorization(ids: string[]): Authorization {
   const broad = ids.filter(id => !driverOnlyIds.includes(id));
-  return { createJob: ['SALIM'], jobDetails: [...ids], sampling: [...broad], analysis: [...broad], inventory: [...broad], companyOverview: companyOverviewDefault.filter(id => ids.includes(id)), deleteJobs: [administratorId], settings: [administratorId], company: [administratorId], employees: [administratorId], authorization: [administratorId], tests: [administratorId], viewWorkbook: workbookAccessDefault.filter(id => ids.includes(id)), downloadWorkbook: workbookAccessDefault.filter(id => ids.includes(id)), jobAccessView: jobAccessDefault.filter(id => ids.includes(id)), jobAccessEdit: jobAccessDefault.filter(id => ids.includes(id)), jobSections: companyOverviewDefault.filter(id => ids.includes(id)), requests: [...broad], requestsOverview: requestsOverviewDefault.filter(id => ids.includes(id)) };
+  return { createJob: ['SALIM'], jobDetails: [...ids], sampling: [...broad], analysis: [...broad], inventory: [...broad], companyOverview: companyOverviewDefault.filter(id => ids.includes(id)), deleteJobs: [administratorId], settings: [administratorId], company: [administratorId], employees: [administratorId], authorization: [administratorId], tests: [administratorId], jobAccessView: jobAccessDefault.filter(id => ids.includes(id)), jobAccessEdit: jobAccessDefault.filter(id => ids.includes(id)), jobSections: companyOverviewDefault.filter(id => ids.includes(id)), requests: [...broad], requestsOverview: requestsOverviewDefault.filter(id => ids.includes(id)) };
 }
 export function readAuthorization(raw: string | null, ids: string[]): Authorization {
   if (raw === null) return defaultAuthorization(ids);
@@ -53,7 +54,6 @@ export function readAuthorization(raw: string | null, ids: string[]): Authorizat
   if (value.companyOverview === undefined) value.companyOverview = companyOverviewDefault.filter(id => ids.includes(id));
   if (value.deleteJobs === undefined) value.deleteJobs = [administratorId];
   if (value.tests === undefined) value.tests = [administratorId];
-  for (const key of ['viewWorkbook', 'downloadWorkbook']) if (value[key] === undefined) value[key] = workbookAccessDefault.filter(id => ids.includes(id));
   for (const key of ['jobAccessView', 'jobAccessEdit']) if (value[key] === undefined) value[key] = jobAccessDefault.filter(id => ids.includes(id));
   if (value.jobSections === undefined) value.jobSections = companyOverviewDefault.filter(id => ids.includes(id));
   if (value.requests === undefined) value.requests = ids.filter(id => !driverOnlyIds.includes(id));

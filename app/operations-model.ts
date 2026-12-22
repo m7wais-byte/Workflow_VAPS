@@ -1,4 +1,5 @@
 import type { ReportLetterhead } from './sampling-report-model';
+import { isDriver, isEligible } from './assignment-eligibility';
 import type { JobRecord } from './page';
 import { administratorId, allowed, defaultResponsibilities, roleHolder, storedResponsibilities, responsibilityLabels, type Authorization, type Permission, type Responsibilities, type Responsibility } from './authorization';
 import type { Employee } from './employee-directory';
@@ -19,7 +20,7 @@ export const streamLead = (stream:Stream):Responsibility=>stream==='PVT'?'pvtTea
 /** Workbook Submitted = awaiting team-lead review; Changes Requested = returned to the employee; QC Returned = back with the team lead; Completed = QC approved. */
 export type WorkState = 'Unassigned' | 'Scheduled' | 'In Progress' | 'Workbook Submitted' | 'Changes Requested' | 'Awaiting QC' | 'QC Returned' | 'Completed';
 export type FileVersion = { id:string; name:string; size:number; type:string; version:number; submittedBy:string; submittedAt:string; status:'Available'|'Changes Requested'; comments:string; /** Sheet, section or attachment reference named in a return. */target?:string; leadApprovedBy?:string; leadApprovedAt?:string; qcApprovedBy?:string; qcApprovedAt?:string; qcReturnedBy?:string; qcReturnedAt?:string; qcComments?:string };
-export type ActivityEvent = { at:string; by:string; action:'assigned'|'reassigned'|'started'|'update'|'submitted'|'lead-approved'|'lead-returned'|'qc-approved'|'qc-returned'|'dispatched'|'results-received'|'planned'; version?:number; target?:string; comments?:string; from?:string; to?:string };
+export type ActivityEvent = { at:string; by:string; action:'assigned'|'reassigned'|'started'|'update'|'submitted'|'lead-approved'|'lead-returned'|'qc-approved'|'qc-returned'|'dispatched'|'results-received'|'planned'; version?:number; target?:string; comments?:string; from?:string; to?:string; /** Approvals: the reviewer's confirmation, as ticked (workbooks are kept outside the system). */confirmed?:string };
 export type ActivityRecord = { id:string; scopeId:string; /** Shared by the PVT and Chemistry items created for one test sent to both sections. */linkId?:string; sampleId:string; title:string; stream:Stream; owner:string; /** PVT equipment chosen by the PVT Team Lead (lab-equipment.ts id). Absent = not chosen. */equipment?:string; start:string; due:string; conditions:string; notes:string; status:WorkState; files:FileVersion[]; required:boolean; kind?:'validation'|'analysis'; /** Assignment, submission and review decisions, oldest first. */history?:ActivityEvent[]; /** The assigned employee's own progress notes; notes keep the team lead's instructions. */progressNotes?:string; /** A job-specific test entered in the scope (never added to the global catalogue). */custom?:boolean; /** Performed by a third-party laboratory; the owner is the internal coordinator. Absent = performed internally. */external?:ExternalWork };
 /** Third-party execution of one activity. Recording only: nothing is sent to the provider. */
 export type ExternalWork = { provider:string; notes:string; expectedReturn:string; sentOn?:string; sentAt?:string; sentBy?:string; dispatchNotes?:string; receivedOn?:string; receivedAt?:string; receivedBy?:string };
@@ -138,14 +139,14 @@ export function assignmentEngineers(actor:Actor,stream?:Stream):string[]{
  const first=stream?[...(actor.teams?.[stream]||[]),holder(actor,streamLead(stream))]:[];
  return [...new Set([...first,...actor.employees.map(e=>e.id)].filter(Boolean))].filter(id=>actor.employees.some(e=>e.id===id&&assignable(e)));
 }
-/** Drivers: the Transport department (the same rule as the dispatch form). */
-export const isDriver=(e:Pick<Employee,'departmentId'|'role'>)=>e.departmentId==='transport'||e.role==='transport';
+export { isDriver };
 /**
- * Who may be given laboratory work (owner decision D5, 7–8 Dec): any active employee from any department, except
- * management (MA001) and drivers. Checked here for every new assignee, so the server refuses what the lists hide.
+ * Who may be given laboratory work (owner decision D5, 7–8 Dec): active employees on the Settings → Eligible for
+ * assignment list (by default everyone except management, MA001, and drivers). Checked here for every new assignee, so
+ * the server refuses what the lists hide.
  */
-export const assignable=(e:Employee)=>e.active&&e.id!==administratorId&&!isDriver(e);
-const notAssignable=(e:Employee)=>`${e.name} cannot be given laboratory work: management (MA001) and drivers are not assigned tests. Select another employee.`;
+export const assignable=(e:Employee)=>e.active&&isEligible(e);
+const notAssignable=(e:Employee)=>`${e.name} cannot be given laboratory work: they are not on the Eligible for assignment list (Settings). Select another employee.`;
 function eligible(actor:Actor,id:string){const e=actor.employees.find(x=>x.id===id);if(!e?.active)throw Error('Select an active employee.');if(!assignable(e))throw Error(notAssignable(e));}
 /** Passes with the area permission, or with job access when the employee is assigned to this exact work. */
 function requireAssigned(actor:Actor,permission:Permission,assigned:boolean){if(!hasAccess(actor,permission)&&!(assigned&&hasAccess(actor,'jobDetails')))throw Error('This action is not assigned to your active profile or permission.');}
@@ -343,11 +344,12 @@ export type Command =
  | {type:'external-submit';id:string;notes:string}
  | {type:'schedule';id:string;owner:string;start:string;due:string;conditions:string;notes:string;/** PVT equipment for the test. Absent = keep the current choice; '' = clear it. */equipment?:string}
  | {type:'progress';id:string;status:WorkState;notes:string}
- /** The engineer marks the test done. With no file the workbook was updated where the team keeps it and the team lead checks it there. */
+ /** The engineer marks the test done: the workbook was updated where the team keeps it (workbooks are kept outside VAPS Central). `file` is refused; it remains in the type for older clients. */
  | {type:'workbook';id:string;notes?:string;file?:Omit<FileVersion,'version'|'submittedBy'|'submittedAt'|'status'|'comments'>}
  | {type:'workbook-return';id:string;comments:string}
- | {type:'lead-review';id:string;decision:'approve'|'return';target:string;comments:string}
- | {type:'qc-review';id:string;decision:'approve'|'return';target:string;comments:string}
+ /** Approving needs `reviewed: true`, the reviewer's tick on "I confirm that I reviewed the workbook." (or the returned results). */
+ | {type:'lead-review';id:string;decision:'approve'|'return';target:string;comments:string;reviewed?:boolean}
+ | {type:'qc-review';id:string;decision:'approve'|'return';target:string;comments:string;reviewed?:boolean}
  | {type:'report-draft';kind:'sampling'|'final';text:string;checker:string;file?:FileVersion;letterhead?:ReportLetterhead}
  | {type:'report-action';kind:'sampling'|'final';action:'checking'|'submit'|'return'|'approve'|'revise';comments:string;letterhead?:ReportLetterhead}
  /** Planned start / expected duration / expected completion for one progress row. Empty values clear the estimate. */
@@ -717,11 +719,12 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   const a=currentActivity();requireAssigned(actor,'analysis',!!a.owner&&actor.id===a.owner);if(actor.id!==a.owner)throw Error('This action is not assigned to your active profile or permission.');if(a.status==='Completed')throw Error('Request a correction before replacing completed work.');
   if(a.external)throw Error('This test is performed by a third-party laboratory. Record the returned results, then submit them for review.');
   if(['Workbook Submitted','Awaiting QC','QC Returned'].includes(a.status))throw Error('The current workbook is under review. Wait for the team lead’s decision.');
-  if(command.file&&(!command.file.id||command.file.size<=0))throw Error('The attached file is empty. Attach it again or mark the test done without a file.');
-  const submittedFile=command.file||{...workbookReference,id:'ref:'+a.id+':'+(a.files.length+1)};
+  if(command.file)throw Error(workbooksOutside);
+  const submittedFile={...workbookReference,id:'ref:'+a.id+':'+(a.files.length+1)};
   if(command.notes!==undefined)a.progressNotes=command.notes;
   a.files.push({...submittedFile,version:a.files.length+1,submittedBy:actor.id,submittedAt:now,status:'Available',comments:''});a.status='Workbook Submitted';
-  (a.history||(a.history=[])).push({at:now,by:actor.id,action:'submitted',version:a.files.length,comments:command.notes});break;
+  (a.history||(a.history=[])).push({at:now,by:actor.id,action:'submitted',version:a.files.length,comments:command.notes});
+  reason='Workbook updated · '+a.title+' · Sample '+a.sampleId+' (version '+a.files.length+')';break;
  }
  case 'workbook-return':{
   const a=currentActivity();requireAccess(actor,'analysis');if(![holder(actor,streamLead(a.stream)),holder(actor,'reporting')].filter(Boolean).includes(actor.id))throw Error('Only the team lead or report preparer may request a correction.');
@@ -732,6 +735,8 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   const a=currentActivity();const f=a.files.at(-1);
   if(command.type==='lead-review'){requireRole(actor,'analysis',streamLead(a.stream));if(!['Workbook Submitted','QC Returned'].includes(a.status)||!f)throw Error('There is no submitted workbook waiting for team-lead review.');}
   else{requireRole(actor,'analysis','qcReviewer');if(a.status!=='Awaiting QC'||!f?.leadApprovedAt)throw Error('Only team-lead-approved workbooks can be QC reviewed.');}
+  const confirmed=reviewConfirmation(a);
+  if(command.decision==='approve'&&command.reviewed!==true)throw Error('Tick “'+confirmed+'” before approving.');
   if(command.decision==='return'){
    requireText(command.target,'Affected sheet, section or attachment reference');if(command.comments.trim().length<10)throw Error('Explain the correction specifically (at least a sentence).');
    reason=command.comments.trim();
@@ -739,9 +744,11 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
    else{a.files[a.files.length-1]={...f,status:'Changes Requested',comments:reason,target:command.target.trim()};a.status='Changes Requested';(a.history||(a.history=[])).push({at:now,by:actor.id,action:'lead-returned',version:f.version,target:command.target.trim(),comments:reason});}
   } else if(command.type==='lead-review'){
    if(a.status==='QC Returned')throw Error('QC returned this workbook. Return it to the employee for correction; a corrected version needs your review again.');
-   a.files[a.files.length-1]={...f,leadApprovedBy:actor.id,leadApprovedAt:now};a.status='Awaiting QC';(a.history||(a.history=[])).push({at:now,by:actor.id,action:'lead-approved',version:f.version,comments:command.comments.trim()||undefined});
+   a.files[a.files.length-1]={...f,leadApprovedBy:actor.id,leadApprovedAt:now};a.status='Awaiting QC';(a.history||(a.history=[])).push({at:now,by:actor.id,action:'lead-approved',version:f.version,comments:command.comments.trim()||undefined,confirmed});
+   reason='Team lead approved · '+a.title+' · Sample '+a.sampleId+' (version '+f.version+') · “'+confirmed+'”';
   } else {
-   a.files[a.files.length-1]={...f,qcApprovedBy:actor.id,qcApprovedAt:now};a.status='Completed';(a.history||(a.history=[])).push({at:now,by:actor.id,action:'qc-approved',version:f.version,comments:command.comments.trim()||undefined});
+   a.files[a.files.length-1]={...f,qcApprovedBy:actor.id,qcApprovedAt:now};a.status='Completed';(a.history||(a.history=[])).push({at:now,by:actor.id,action:'qc-approved',version:f.version,comments:command.comments.trim()||undefined,confirmed});
+   reason='QC approved · '+a.title+' · Sample '+a.sampleId+' (version '+f.version+') · “'+confirmed+'”';
   }
   break;
  }
@@ -818,6 +825,10 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
 }
 /** Next action once every data sheet is complete: the backup engineer confirms the review. */
 export const DATA_REVIEW_NEXT='Backup engineer confirms the data review';
+/** Owner decision (6 Dec): laboratory workbooks are kept outside VAPS Central; nothing is uploaded, viewed or downloaded here. */
+export const workbooksOutside='Workbooks are kept outside VAPS Central: update the workbook where the team keeps it, then mark the test done. No file is uploaded.';
+/** The sentence a reviewer ticks before approving: internal tests are checked in the workbook, third-party tests in the returned results. */
+export const reviewConfirmation=(a:Pick<ActivityRecord,'external'>)=>a.external?'I confirm that I reviewed the returned results.':'I confirm that I reviewed the workbook.';
 /** A workbook version with no uploaded file: the engineer updated the workbook where the team keeps it and the team lead checks it there. */
 export const workbookReference={id:'',name:'Workbook updated · checked in place',size:0,type:'reference'};
 export const isWorkbookReference=(f:{type?:string})=>f.type==='reference';

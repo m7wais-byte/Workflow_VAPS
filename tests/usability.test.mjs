@@ -28,7 +28,7 @@ const received=j=>j;
 const released=()=>step(received(approved()),{type:'lab-scope',action:'release',reason:'',conditions,samples:[entry('1.01','PVT',['Black Oil — DL']),entry('1.02','Both',['Black Oil — DL'],['Others — Water Analysis'])]},'SALIM');
 const file=n=>({id:'f'+n+tick,name:`wb-${n}.xlsx`,size:10,type:''});
 const assign=(j,a,owner,start='2026-10-30',due='2026-11-03')=>step(j,{type:'schedule',id:a.id,owner,start,due,conditions:'',notes:''},a.stream==='PVT'?'SHEREIQI':'BAHRI');
-const finish=(j,a)=>{j=step(j,{type:'workbook',id:a.id,file:file(a.id)},a.owner);j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:''},a.stream==='PVT'?'SHEREIQI':'BAHRI');return step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:''},'AHAD');};
+const finish=(j,a)=>{j=step(j,{type:'workbook',id:a.id},a.owner);j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},a.stream==='PVT'?'SHEREIQI':'BAHRI');return step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');};
 const acts=j=>operationsFor(j).activities;
 const view=(jobs,id,extra)=>workItems(jobs,actor(id,extra),today);
 
@@ -86,7 +86,7 @@ test('Validation can be added to any job — even completed, or of an unsupporte
 test('Validation activities never block each other: a later step can be submitted before an earlier one starts',()=>{
  let j=step(approved(),{type:'add-validation',sampleIds:['1.01'],steps:['Opening Pressure','Restoration','Flash'],reason:'Requested.'},'SALIM');
  const [first,,last]=acts(j);j=assign(j,first,'NASSER');j=assign(j,last,'RANJITH');
- j=step(j,{type:'workbook',id:last.id,file:file('flash')},'RANJITH');
+ j=step(j,{type:'workbook',id:last.id},'RANJITH');
  assert.equal(acts(j).find(a=>a.id===last.id).status,'Workbook Submitted');assert.equal(acts(j).find(a=>a.id===first.id).status,'Scheduled');
  assert.ok(view([j],'SHEREIQI').actions.some(i=>i.action==='Review workbook v1'&&i.test==='Flash'),'review still required');
 });
@@ -146,12 +146,12 @@ test('PVT Supervisor: no workflow command requires the duty, so supervisor-only 
  // Supervisor-only (final approval held by someone else): nothing actionable is hidden from them.
  const supOnly={roles:{...roles,pvtSupervisor:'WILFRED',finalApproval:'SALIM'}};
  let j=released();for(const a of acts(j))j=assign(j,a,a.stream==='PVT'?'NASSER':'YAQEEN');
- j=step(j,{type:'workbook',id:acts(j)[0].id,file:file('w')},'NASSER');
+ j=step(j,{type:'workbook',id:acts(j)[0].id},'NASSER');
  assert.equal(view([j],'WILFRED',supOnly).actions.length,0);assert.ok(view([j],'SHEREIQI',supOnly).actions.some(i=>/^Review workbook/.test(i.action)),'team-lead review stays with the team lead');
- assert.throws(()=>step(j,{type:'lead-review',id:acts(j)[0].id,decision:'approve',target:'',comments:''},'WILFRED',supOnly),/not assigned|Team Lead/,'the supervisor cannot take over team-lead review');
+ assert.throws(()=>step(j,{type:'lead-review',id:acts(j)[0].id,decision:'approve',target:'',comments:'',reviewed:true},'WILFRED',supOnly),/not assigned|Team Lead/,'the supervisor cannot take over team-lead review');
  // With the default final-approval duty, Wilfred's approval appears as soon as it is actionable.
- for(const a of acts(j).slice(1))j=step(j,{type:'workbook',id:a.id,file:file(a.id)},a.owner);
- for(const a of acts(j)){j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:''},a.stream==='PVT'?'SHEREIQI':'BAHRI');j=step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:''},'AHAD');}
+ for(const a of acts(j).slice(1))j=step(j,{type:'workbook',id:a.id},a.owner);
+ for(const a of acts(j)){j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},a.stream==='PVT'?'SHEREIQI':'BAHRI');j=step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');}
  j=step(j,{type:'report-draft',kind:'final',text:'Final',checker:'SHEREIQI',file:{...file('final'),version:1,submittedBy:'SHEREIQI',submittedAt:at(),status:'Available',comments:''}},'SHEREIQI');
  assert.equal(view([j],'WILFRED').actions.length,0,'no approve button before submission');
  j=step(j,{type:'report-action',kind:'final',action:'submit',comments:''},'SHEREIQI');

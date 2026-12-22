@@ -142,14 +142,14 @@ test('full workflow: each newly assigned action and review is emailed once to th
   await step('SHEREIQI', [{ type: 'schedule', id: dl.id, owner: 'NASSER', start: day, due: day, conditions: dl.conditions, notes: 'Run DL.' }]);
   await step('BAHRI', [{ type: 'schedule', id: water.id, owner: 'YAQEEN', start: day, due: day, conditions: water.conditions, notes: 'Run water analysis.' }]);
   const upload = async (who, name) => { const f = new FormData(); f.set('file', new File(['Workbook,test\n'], name, { type: 'text/csv' })); const u = await call('files', 'POST', '/', { cookie: await as(who), body: f }); assert.equal(u.status, 201); return u.data; };
-  await step('NASSER', [{ type: 'workbook', id: dl.id, file: await upload('NASSER', 'DL.csv'), notes: 'Done.' }]);
-  await step('YAQEEN', [{ type: 'workbook', id: water.id, file: await upload('YAQEEN', 'Water.csv'), notes: 'Done.' }]);
+  await step('NASSER', [{ type: 'workbook', id: dl.id, notes: 'Done.' }]);
+  await step('YAQEEN', [{ type: 'workbook', id: water.id, notes: 'Done.' }]);
   // 5. Team-lead review, then QC by the QC reviewer only.
-  await step('SHEREIQI', [{ type: 'lead-review', id: dl.id, decision: 'approve', target: '', comments: '' }]);
-  await step('BAHRI', [{ type: 'lead-review', id: water.id, decision: 'approve', target: '', comments: '' }]);
-  await refused('SHEREIQI', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '' }]);
-  await step('WILFRED', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '' }]);
-  await step('WILFRED', [{ type: 'qc-review', id: water.id, decision: 'approve', target: '', comments: '' }]);
+  await step('SHEREIQI', [{ type: 'lead-review', id: dl.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await step('BAHRI', [{ type: 'lead-review', id: water.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await refused('SHEREIQI', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await step('WILFRED', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await step('WILFRED', [{ type: 'qc-review', id: water.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
   // 6. Final report: prepared by the reporting duty, approved by the final approver only; then the coordinator closes.
   await step('SHEREIQI', [{ type: 'report-draft', kind: 'final', text: 'Test final report.', checker: 'SHEREIQI' }]);
   await step('SHEREIQI', [{ type: 'report-action', kind: 'final', action: 'submit', comments: '' }]);

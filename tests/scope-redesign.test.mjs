@@ -27,7 +27,7 @@ const acts=j=>operationsFor(j).activities;
 const view=(jobs,id,extra)=>workItems(jobs,actor(id,extra),today);
 const file=n=>({id:'f'+n+tick,name:`wb-${n}.xlsx`,size:10,type:''});
 const assign=(j,a,owner,start='2026-11-02',due='2026-11-06')=>step(j,{type:'schedule',id:a.id,owner,start,due,conditions:'',notes:'Use cell 2'},a.stream==='PVT'?'SHEREIQI':'BAHRI');
-const finish=(j,a)=>{const lead=a.stream==='PVT'?'SHEREIQI':'BAHRI';if(a.external){j=step(j,{type:'external-dispatch',id:a.id,sentOn:'2026-11-02',expectedReturn:'2026-11-10',notes:''},a.owner);j=step(j,{type:'external-results',id:a.id,receivedOn:'2026-11-09',notes:'',file:file(a.id)},a.owner);j=step(j,{type:'external-submit',id:a.id,notes:''},a.owner);}else j=step(j,{type:'workbook',id:a.id,file:file(a.id)},a.owner);j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:''},lead);return step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:''},'AHAD');};
+const finish=(j,a)=>{const lead=a.stream==='PVT'?'SHEREIQI':'BAHRI';if(a.external){j=step(j,{type:'external-dispatch',id:a.id,sentOn:'2026-11-02',expectedReturn:'2026-11-10',notes:''},a.owner);j=step(j,{type:'external-results',id:a.id,receivedOn:'2026-11-09',notes:'',file:file(a.id)},a.owner);j=step(j,{type:'external-submit',id:a.id,notes:''},a.owner);}else j=step(j,{type:'workbook',id:a.id},a.owner);j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},lead);return step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');};
 
 test('each test appears once per fluid type; Validation is never a test card; Other shows each test once with its methods',()=>{
  for(const fluid of ['Black Oil','Gas Condensate','Other',undefined]){const keys=testCards(fluid).map(c=>c.key);assert.equal(new Set(keys).size,keys.length,'no duplicate card for '+fluid);assert.ok(!keys.includes('Validation'));}
@@ -66,7 +66,7 @@ test('Validation Yes creates one planning item for Ahmed; he chooses steps, assi
  const [,op,pv]=acts(j).filter(a=>a.kind==='validation');
  j=assign(j,op,'NASSER');j=assign(j,pv,'RANJITH');
  assert.equal(acts(j).find(a=>a.id===op.id).owner,'NASSER');assert.equal(acts(j).find(a=>a.id===pv.id).owner,'RANJITH');
- j=step(j,{type:'workbook',id:pv.id,file:file('pv')},'RANJITH');assert.equal(acts(j).find(a=>a.id===pv.id).status,'Workbook Submitted','PV runs before Opening Pressure: no hard sequence');
+ j=step(j,{type:'workbook',id:pv.id},'RANJITH');assert.equal(acts(j).find(a=>a.id===pv.id).status,'Workbook Submitted','PV runs before Opening Pressure: no hard sequence');
  // Reopening the plan: started work is kept, untouched steps can be dropped, nothing is duplicated.
  j=step(j,{type:'validation-plan',scopeId,steps:[{title:'Opening Pressure'},{title:'PV'},{title:'Flash'}]},'SHEREIQI');
  const titles=acts(j).filter(a=>a.kind==='validation').map(a=>a.title);
@@ -123,7 +123,7 @@ test('one outsourced test alongside internal tests: coordinator actions, waiting
  assert.equal(dl.external,undefined,'outsourcing one test does not mark the others external');
  assert.equal(visc.external.provider,'Core Lab Muscat');assert.equal(visc.owner,'NASSER','coordinator chosen in the scope is assigned on release');assert.equal(externalStage(visc),'Awaiting dispatch');
  const nas=view([j],'NASSER');assert.ok(nas.actions.some(i=>i.action==='Dispatch to Core Lab Muscat (third-party)'));assert.ok(nas.alerts.some(a=>/External coordination assigned to you · Core Lab Muscat/.test(a.headline)));
- assert.throws(()=>step(j,{type:'workbook',id:visc.id,file:file('v')},'NASSER'),/third-party laboratory/);
+ assert.throws(()=>step(j,{type:'workbook',id:visc.id},'NASSER'),/third-party laboratory/);
  assert.throws(()=>step(j,{type:'external-results',id:visc.id,receivedOn:'2026-11-09',notes:'',file:file('v')},'NASSER'),/dispatch/);
  j=step(j,{type:'external-dispatch',id:visc.id,sentOn:'2026-11-02',expectedReturn:'2026-11-12',notes:'Courier ref 77'},'NASSER');
  let w=view([j],'NASSER');assert.ok(!w.actions.some(i=>i.test==='Black Oil — Viscosity'));const wait=w.waiting.find(x=>x.key.startsWith('w-ext:'));
@@ -134,8 +134,8 @@ test('one outsourced test alongside internal tests: coordinator actions, waiting
  assert.ok(!view([j],'SHEREIQI').actions.some(i=>i.key.startsWith('review:'+visc.id)),'no review before submission');
  j=step(j,{type:'external-submit',id:visc.id,notes:''},'NASSER');
  const lead=view([j],'SHEREIQI');assert.ok(lead.actions.some(i=>i.action.startsWith('Review external results v1')));assert.ok(lead.alerts.some(a=>a.kind==='external'&&a.headline==='External results submitted for review'));
- j=step(j,{type:'lead-review',id:visc.id,decision:'approve',target:'',comments:''},'SHEREIQI');assert.equal(acts(j).find(a=>a.id===visc.id).status,'Awaiting QC');
- j=step(j,{type:'qc-review',id:visc.id,decision:'approve',target:'',comments:''},'AHAD');assert.equal(acts(j).find(a=>a.id===visc.id).status,'Completed');
+ j=step(j,{type:'lead-review',id:visc.id,decision:'approve',target:'',comments:'',reviewed:true},'SHEREIQI');assert.equal(acts(j).find(a=>a.id===visc.id).status,'Awaiting QC');
+ j=step(j,{type:'qc-review',id:visc.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');assert.equal(acts(j).find(a=>a.id===visc.id).status,'Completed');
  assert.deepEqual(acts(j).find(a=>a.id===visc.id).history.map(h=>h.action),['assigned','dispatched','results-received','submitted','lead-approved','qc-approved']);
 });
 
@@ -262,7 +262,7 @@ test('a Validation with GC: the PVT lead is alerted for the PVT steps, the Chemi
  assert.equal(chem[0].destination,'Chemical');assert.match(chem[0].open.tab,/stream=Chemical/);assert.notEqual(chem[0].key,pvt[0].key);
  const gc=acts(j).find(a=>a.title==='GC');j=assign(j,gc,'YAQEEN');
  assert.equal(view([j],'BAHRI').alerts.filter(a=>a.kind==='scope')[0].button,'Open scope','assigned: the alert stays two days as a heads-up');
- j=step(j,{type:'workbook',id:gc.id,file:file('gc')},'YAQEEN');
+ j=step(j,{type:'workbook',id:gc.id},'YAQEEN');
  assert.ok(view([j],'BAHRI').actions.some(i=>i.key===`review:${gc.id}:${j.id}`),'GC review goes to the Chemistry lead');
  assert.ok(!view([j],'SHEREIQI').actions.some(i=>i.key===`review:${gc.id}:${j.id}`),'and not to the PVT lead');
 });

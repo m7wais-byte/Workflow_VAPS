@@ -38,9 +38,9 @@ export function buildInboxJobs({ applyOperation, employees, policy, roles, today
   const schedule = (j, title, sampleId, owner, dueIn, notes = 'DEMO instructions.') => run(j, owner === 'YAQEEN' ? 'BAHRI' : 'SHEREIQI', { type: 'schedule', id: act(j, title, sampleId), owner, start: addDays(today, dueIn - 4), due: addDays(today, dueIn), conditions: '', notes });
   const start = (j, title, sampleId, owner) => run(j, owner, { type: 'progress', id: act(j, title, sampleId), status: 'In Progress', notes: 'Started.' });
   const file = (n) => ({ id: 'demo-wb-' + n + '-' + tick, name: `DEMO workbook ${n}.xlsx`, size: 2048, type: 'application/vnd.ms-excel' });
-  const submitWb = (j, title, sampleId, owner) => run(j, owner, { type: 'workbook', id: act(j, title, sampleId), file: file(title + sampleId), notes: 'DEMO workbook.' });
+  const submitWb = (j, title, sampleId, owner) => run(j, owner, { type: 'workbook', id: act(j, title, sampleId), notes: 'DEMO workbook.' });
   const leadReturn = (j, title, sampleId, comments) => run(j, 'SHEREIQI', { type: 'lead-review', id: act(j, title, sampleId), decision: 'return', target: 'Liberation sheet', comments });
-  const leadApprove = (j, title, sampleId) => run(j, 'SHEREIQI', { type: 'lead-review', id: act(j, title, sampleId), decision: 'approve', target: '', comments: '' });
+  const leadApprove = (j, title, sampleId) => run(j, 'SHEREIQI', { type: 'lead-review', id: act(j, title, sampleId), decision: 'approve', target: '', comments: '', reviewed: true });
   const pvt = (title, sampleIds) => ({ title, sampleIds, stream: 'PVT' });
   const chem = (sampleIds) => ({ title: 'Others — Water Analysis', sampleIds, stream: 'Chemical' });
 

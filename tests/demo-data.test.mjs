@@ -63,8 +63,11 @@ test('demo jobs show assigned work, review, returns, QC, new scope alerts and co
  assert.ok(work('WILFRED').upcoming.some(u => u.role === 'Final report approval'), 'approver sees approvals coming up, without an approve button');
  assert.ok(work('WILFRED').actions.every(i => i.area === 'QC'), 'Wilfred acts only on QC reviews; final approval stays coming up');
 });
-test('every referenced workbook and report file was stored', () => {
- const refs = jobs.flatMap(j => [...(j.operations?.activities.flatMap(a => a.files.map(f => f.id)) || []), ...(j.operations?.finalReports.map(r => r.file?.id).filter(Boolean) || [])]);
- assert.ok(refs.length > 10);
+test('every referenced report file was stored; workbooks are "Workbook updated" entries with no file', () => {
+ const lab = jobs.flatMap(j => j.operations?.activities.flatMap(a => a.files) || []);
+ assert.ok(lab.length > 10);
+ assert.ok(lab.every(f => f.type === 'reference' && !stored.some(s => s.id === f.id)), 'workbooks are kept outside VAPS Central');
+ const refs = jobs.flatMap(j => [...(j.operations?.samplingReports.map(r => r.file?.id) || []), ...(j.operations?.finalReports.map(r => r.file?.id) || [])].filter(Boolean));
+ assert.ok(refs.length > 0);
  assert.ok(refs.every(id => stored.some(f => f.id === id)));
 });

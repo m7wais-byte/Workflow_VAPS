@@ -30,9 +30,9 @@ function released(){
 const act=(j,sample,stream)=>operationsFor(j).activities.find(a=>a.sampleId===sample&&a.stream===stream);
 const assign=(j,a,owner,by,extra)=>step(j,{type:'schedule',id:a.id,owner,start:'2026-11-01',due:'2026-11-03',conditions:'',notes:'Use the calibrated cell.'},by,extra);
 const file=n=>({id:'f'+n+Math.random(),name:`workbook-${n}.xlsx`,size:100,type:'application/vnd.ms-excel'});
-const submit=(j,a,owner)=>step(j,{type:'workbook',id:a.id,file:file(a.id),notes:'Done'},owner);
-const approve=(j,a,lead)=>step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:''},lead);
-const qc=(j,a)=>step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:''},'RANJITH');
+const submit=(j,a,owner)=>step(j,{type:'workbook',id:a.id,notes:'Done'},owner);
+const approve=(j,a,lead)=>step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},lead);
+const qc=(j,a)=>step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},'RANJITH');
 
 test('released scope routes PVT, Chemical and Both to separate items; excluded samples create no work',()=>{
  const j=released();const o=operationsFor(j);
@@ -51,11 +51,11 @@ test('team leads assign their own stream to any eligible employee; assigning gra
  assert.equal(assign(j,pvt,'YAQEEN','SHEREIQI').operations.activities.find(a=>a.id===pvt.id).owner,'YAQEEN','cross-department assignment is valid');
  assert.doesNotThrow(()=>assign(j,pvt,'NASSER','SHEREIQI',{teams:null}),'team lists only order the picker');
  // Owner decision D5 (7–8 Dec): management (MA001) and drivers are not given laboratory work; the server refuses them.
- assert.throws(()=>assign(j,pvt,'HUMAID','SHEREIQI'),/drivers are not assigned tests/);
- assert.throws(()=>assign(j,pvt,'MA001','SHEREIQI'),/management \(MA001\)/);
+ assert.throws(()=>assign(j,pvt,'HUMAID','SHEREIQI'),/not on the Eligible for assignment list/);
+ assert.throws(()=>assign(j,pvt,'MA001','SHEREIQI'),/not on the Eligible for assignment list/);
  const otherJob=assign(j,pvt,'HUSSEINI','SHEREIQI');
  assert.equal(step(otherJob,{type:'progress',id:pvt.id,status:'In Progress',notes:'Started'},'HUSSEINI').operations.activities.find(a=>a.id===pvt.id).status,'In Progress','the assignee acts on their own task through the assignment');
- assert.throws(()=>step(otherJob,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'HUSSEINI'),/not assigned/,'assignment never grants review rights');
+ assert.throws(()=>step(otherJob,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:'',reviewed:true},'HUSSEINI'),/not assigned/,'assignment never grants review rights');
  assert.throws(()=>assign(j,pvt,'NASSER','WILFRED'),/not assigned/,'the PVT Supervisor cannot assign');
  j=assign(j,pvt,'NASSER','SHEREIQI');j=step(j,{type:'progress',id:pvt.id,status:'In Progress',notes:'Half done'},'NASSER');
  j=assign(j,act(j,'1.01','PVT'),'AHAD','SHEREIQI');
@@ -74,7 +74,7 @@ test('employee submits; self-completion is refused; lead returns with specific c
  assert.throws(()=>step(j,{type:'progress',id:a0.id,status:'In Progress',notes:'edit'},'NASSER'),/under review/);
  assert.throws(()=>step(j,{type:'lead-review',id:a0.id,decision:'return',target:'',comments:'Fix the density calculation please.'},'SHEREIQI'),/Affected sheet/);
  assert.throws(()=>step(j,{type:'lead-review',id:a0.id,decision:'return',target:'Sheet Results',comments:'Fix'},'SHEREIQI'),/at least a sentence/);
- assert.throws(()=>step(j,{type:'lead-review',id:a0.id,decision:'approve',target:'',comments:''},'BAHRI'),/not assigned/);
+ assert.throws(()=>step(j,{type:'lead-review',id:a0.id,decision:'approve',target:'',comments:'',reviewed:true},'BAHRI'),/not assigned/);
  j=step(j,{type:'lead-review',id:a0.id,decision:'return',target:'workbook-1.xlsx · sheet Results row 12',comments:'Recalculate the density with the corrected volume.'},'SHEREIQI');
  let a=act(j,'1.01','PVT');assert.equal(labStatus(a),'Returned');assert.equal(a.files[0].target,'workbook-1.xlsx · sheet Results row 12');
  assert.ok(pendingActions(j,actor('NASSER')).some(p=>p.label==='Returned tests'));
@@ -85,11 +85,11 @@ test('QC needs team-lead approval and a valid reviewer, records the exact versio
  let j=released();const a0=act(j,'1.01','PVT');j=submit(assign(j,a0,'NASSER','SHEREIQI'),a0,'NASSER');
  assert.throws(()=>qc(j,a0),/Only team-lead-approved/);
  j=approve(j,a0,'SHEREIQI');assert.equal(labStatus(act(j,'1.01','PVT')),'Awaiting QC');
- assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:''},'RANJITH',{roles:{...roles,qcReviewer:''}}),/QC review is not configured/);
+ assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:'',reviewed:true},'RANJITH',{roles:{...roles,qcReviewer:''}}),/QC review is not configured/);
  // An inactive QC holder is treated as unassigned: nobody can approve in their place.
- assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:''},'SHEREIQI',{employees:employees.map(e=>e.id==='RANJITH'?{...e,active:false}:e)}),/QC review is not configured/);
- assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:''},'RANJITH',{policy:{...policy,analysis:policy.analysis.filter(id=>id!=='RANJITH')}}),/not assigned/,'QC holder without lab permission cannot approve');
- assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:''},'SHEREIQI'),/not assigned/,'a team lead cannot QC approve');
+ assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:'',reviewed:true},'SHEREIQI',{employees:employees.map(e=>e.id==='RANJITH'?{...e,active:false}:e)}),/QC review is not configured/);
+ assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:'',reviewed:true},'RANJITH',{policy:{...policy,analysis:policy.analysis.filter(id=>id!=='RANJITH')}}),/not assigned/,'QC holder without lab permission cannot approve');
+ assert.throws(()=>step(j,{type:'qc-review',id:a0.id,decision:'approve',target:'',comments:'',reviewed:true},'SHEREIQI'),/not assigned/,'a team lead cannot QC approve');
  assert.ok(pendingActions(j,actor('RANJITH')).some(p=>p.label==='QC review'));
  assert.ok(!pendingActions(j,actor('SHEREIQI',{roles:{...roles,qcReviewer:''}})).some(p=>p.label==='QC not configured'),'a missing QC reviewer is a blocker shown in My work, not a team-lead action');
  const back=step(j,{type:'qc-review',id:a0.id,decision:'return',target:'Sheet Results',comments:'Units for density are missing in the summary.'},'RANJITH');
@@ -141,9 +141,9 @@ test('a test is marked done without uploading a workbook; the team lead checks i
  j=step(j,{type:'lead-review',id:pvt.id,decision:'return',target:'Sheet 1',comments:'Check the opening pressure reading again.'},'SHEREIQI');
  j=step(j,{type:'workbook',id:pvt.id,notes:'Corrected.'},'NASSER');
  a=j.operations.activities.find(x=>x.id===pvt.id);assert.equal(a.files.length,2,'each time it is marked done counts as a new version');assert.notEqual(a.files[0].id,a.files[1].id);
- j=step(j,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'SHEREIQI');
+ j=step(j,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:'',reviewed:true},'SHEREIQI');
  assert.equal(j.operations.activities.find(x=>x.id===pvt.id).status,'Awaiting QC');
- assert.throws(()=>step(released(),{type:'workbook',id:pvt.id,file:{id:'',name:'x.xlsx',size:0,type:''}},'NASSER'),/not assigned|empty/);
+ assert.throws(()=>step(released(),{type:'workbook',id:pvt.id},'NASSER'),/not assigned/);
 });
 
 // Owner decision D5 (7–8 Dec): the lists for laboratory work offer every eligible employee, not only the team.
@@ -161,8 +161,77 @@ test('eligible for laboratory work: active staff from any department, never MA00
  let j=released();const pvt=act(j,'1.01','PVT');
  const legacy={...j,operations:{...j.operations,activities:j.operations.activities.map(a=>a.id===pvt.id?{...a,owner:'HUMAID',status:'Scheduled',start:'2026-10-30',due:'2026-11-01'}:a)}};
  assert.equal(assign(legacy,act(legacy,'1.01','PVT'),'HUMAID','SHEREIQI').operations.activities.find(a=>a.id===pvt.id).owner,'HUMAID');
- assert.throws(()=>assign(legacy,act(legacy,'1.01','PVT'),'MA001','SHEREIQI'),/management \(MA001\)/);
+ assert.throws(()=>assign(legacy,act(legacy,'1.01','PVT'),'MA001','SHEREIQI'),/not on the Eligible for assignment list/);
  // A third-party test's internal coordinator follows the same rule when the scope is released.
  const problems=labScopeProblems(j,[{sampleId:'1.01',destination:'PVT',pvtTests:['Black Oil — DL'],chemicalTests:[],notes:'',excluded:false,exclusionReason:'',execution:{'Black Oil — DL':{by:'Third-party',provider:'Intertek',notes:'',coordinator:'ALI'}}}],{pressure:'1',pressureUnit:'psi',temperature:'1',temperatureUnit:'°C',notes:''},routing,roles,undefined,actor('SALIM'));
- assert.ok(problems.some(p=>/drivers are not assigned tests/.test(p)),problems.join(' | '));
+ assert.ok(problems.some(p=>/not on the Eligible for assignment list/.test(p)),problems.join(' | '));
+});
+
+test('workbooks are kept outside the system: no file is accepted; approving needs the reviewer to tick the confirmation, logged with name and time',()=>{
+ let j=released();const pvt=act(j,'1.01','PVT');
+ j=assign(j,pvt,'NASSER','SHEREIQI');
+ assert.throws(()=>step(j,{type:'workbook',id:pvt.id,file:{id:'w1',name:'w.xlsx',size:10,type:''}},'NASSER'),/Workbooks are kept outside VAPS Central/);
+ j=step(j,{type:'workbook',id:pvt.id,notes:'Done'},'NASSER');
+ const done=act(j,'1.01','PVT');
+ assert.equal(done.files.at(-1).type,'reference');assert.equal(done.files.at(-1).name,'Workbook updated · checked in place');
+ assert.match(operationsFor(j).history.at(-1).reason,/^Workbook updated · Black Oil — DL · Sample 1.01/);
+ assert.throws(()=>step(j,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:''},'SHEREIQI'),/Tick “I confirm that I reviewed the workbook\.” before approving/);
+ assert.throws(()=>step(j,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:'',reviewed:'yes'},'SHEREIQI'),/Tick/,'only a real tick counts');
+ // Returning needs no tick.
+ assert.doesNotThrow(()=>step(j,{type:'lead-review',id:pvt.id,decision:'return',target:'Sheet 1',comments:'Record the readings again, please.'},'SHEREIQI'));
+ j=step(j,{type:'lead-review',id:pvt.id,decision:'approve',target:'',comments:'',reviewed:true},'SHEREIQI');
+ const h=operationsFor(j).history.at(-1);
+ assert.equal(h.by,'SHEREIQI');assert.ok(h.at);assert.match(h.reason,/Team lead approved · Black Oil — DL · Sample 1.01 \(version 1\) · “I confirm that I reviewed the workbook\.”/);
+ assert.equal(act(j,'1.01','PVT').history.at(-1).confirmed,'I confirm that I reviewed the workbook.');
+ assert.throws(()=>step(j,{type:'qc-review',id:pvt.id,decision:'approve',target:'',comments:''},'RANJITH'),/Tick/);
+ j=step(j,{type:'qc-review',id:pvt.id,decision:'approve',target:'',comments:'',reviewed:true},'RANJITH');
+ assert.match(operationsFor(j).history.at(-1).reason,/^QC approved · .*“I confirm that I reviewed the workbook\.”/);
+});
+
+test('laboratory test files: workbook files from before for MA001 only; third-party results for the people on the test path only',async()=>{
+ const {labFileAccess}=await bundle('app/job-access.ts');
+ let j=released();const pvt=act(j,'1.01','PVT'),chem=act(j,'1.02','Chemical');
+ const f=(id)=>({id,name:id+'.csv',size:1,type:'text/csv',version:1,submittedBy:'NASSER',submittedAt:'',status:'Available',comments:''});
+ j={...j,operations:{...j.operations,activities:j.operations.activities.map(a=>a.id===pvt.id?{...a,files:[f('old')]}:a.id===chem.id?{...a,external:{provider:'Intertek',notes:'',expectedReturn:''},owner:'YAQEEN',files:[f('ext')]}:a)}};
+ const overview={...policy,companyOverview:[...policy.companyOverview,'HUSSEINI']};
+ assert.deepEqual(labFileAccess(j,actor('MA001'),'old'),{allowed:true,external:false});
+ assert.deepEqual(labFileAccess(j,actor('SHEREIQI'),'old'),{allowed:false,external:false},'the lead no longer opens workbook files');
+ assert.equal(labFileAccess(j,actor('YAQEEN'),'ext').allowed,true,'the internal coordinator');
+ assert.equal(labFileAccess(j,actor('BAHRI'),'ext').allowed,true,'the Chemistry lead reviews them');
+ const named={qcReviewer:'RANJITH',reporting:'NASSER',finalApproval:'WILFRED',pvtSupervisor:'HUMAID',scopeSelector:'SALIM',clientApproval:'SALIM'};
+ // Super Users here, so job access is not what decides: Normal Users open a job only while it waits for them.
+ const as=id=>labFileAccess(j,actor(id,{roles:{...roles,...named},superUsers:['BAHRI','SHEREIQI','RANJITH','NASSER','WILFRED','HUMAID','SALIM']}),'ext').allowed;
+ for(const id of ['YAQEEN','BAHRI','RANJITH','NASSER','WILFRED'])assert.equal(as(id),true,id+': coordinator, team lead, QC, report preparer, final approver');
+ // Owner decision, 21 Dec: taking part in the job in another way is not enough.
+ assert.equal(as('SHEREIQI'),false,'the other team\'s lead');
+ assert.equal(as('HUMAID'),false,'PVT Supervisor');
+ assert.equal(as('SALIM'),false,'job coordinator, scope and sampling approval, client approval');
+ assert.equal(as(j.assignedEngineerId),false,'the sampling lead');
+ assert.equal(labFileAccess(j,actor('HUSSEINI',{policy:overview,superUsers:['HUSSEINI']}),'ext').allowed,false,'the company overview alone is not enough');
+ assert.equal(labFileAccess(j,actor('SALIM'),'gs'),undefined,'not a laboratory test file');
+});
+
+test('Settings → Eligible for assignment changes the default both ways; the server check follows the saved list',async()=>{
+ const {assignable,assignmentEngineers}=await bundle('app/operations-model.ts');
+ const {readEligibility,eligibilityFrom,eligibleByDefault}=await bundle('app/assignment-eligibility.ts');
+ const by=id=>employees.find(e=>e.id===id);
+ store.set('vaps-assignment-eligibility-v1',JSON.stringify({overrides:{HUMAID:true,HUSSEINI:false}}));
+ try{
+  assert.equal(assignable(by('HUMAID')),true,'a driver switched on');
+  assert.equal(assignable(by('HUSSEINI')),false,'an employee switched off');
+  assert.equal(assignable(by('MA001')),false,'MA001 stays out unless switched on');
+  const list=assignmentEngineers(actor('SHEREIQI'),'PVT');
+  assert.ok(list.includes('HUMAID')&&!list.includes('HUSSEINI'));
+  let j=released();
+  assert.equal(assign(j,act(j,'1.01','PVT'),'HUMAID','SHEREIQI').operations.activities.find(a=>a.id===act(j,'1.01','PVT').id).owner,'HUMAID');
+  assert.throws(()=>assign(j,act(j,'1.01','PVT'),'HUSSEINI','SHEREIQI'),/not on the Eligible for assignment list/);
+ }finally{store.delete('vaps-assignment-eligibility-v1');}
+ // Only the differences from the default are stored, so an employee added later follows the default.
+ const ids=employees.map(e=>e.id);
+ const eligible=new Set(employees.filter(eligibleByDefault).map(e=>e.id));eligible.add('MA001');eligible.delete('NASSER');
+ assert.deepEqual(eligibilityFrom(employees,eligible),{overrides:{MA001:true,NASSER:false}});
+ assert.deepEqual(readEligibility(null,ids),{overrides:{}});
+ assert.throws(()=>readEligibility(JSON.stringify({overrides:{NOBODY:true}}),ids),/Invalid/,'unknown employee refused');
+ assert.throws(()=>readEligibility(JSON.stringify({overrides:{NASSER:'yes'}}),ids),/Invalid/);
+ assert.throws(()=>readEligibility(JSON.stringify(['NASSER']),ids),/Invalid/);
 });

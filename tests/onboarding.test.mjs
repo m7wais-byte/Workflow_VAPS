@@ -201,14 +201,14 @@ test('full workflow with onboarded demo accounts; Normal Users see only assigned
   await step('BAHRI', [{ type: 'schedule', id: water.id, owner: 'YAQEEN', start: day, due: day, conditions: water.conditions, notes: 'Run water analysis.' }]);
   const upload = async (who, name) => { const f = new FormData(); f.set('file', new File(['Workbook,test\n'], name, { type: 'text/csv' })); const u = await call('files', 'POST', '/', { cookie: await as(who), body: f }); assert.equal(u.status, 201); return u.data; };
   await refused('RANJITH', [{ type: 'workbook', id: dl.id, notes: 'Not mine.' }]);
-  await step('NASSER', [{ type: 'workbook', id: dl.id, file: await upload('NASSER', 'DL.csv'), notes: 'Done.' }]);
-  await step('YAQEEN', [{ type: 'workbook', id: water.id, file: await upload('YAQEEN', 'Water.csv'), notes: 'Done.' }]);
+  await step('NASSER', [{ type: 'workbook', id: dl.id, notes: 'Done.' }]);
+  await step('YAQEEN', [{ type: 'workbook', id: water.id, notes: 'Done.' }]);
   // 5. Team-lead review, then QC by the QC reviewer only.
-  await step('SHEREIQI', [{ type: 'lead-review', id: dl.id, decision: 'approve', target: '', comments: '' }]);
-  await step('BAHRI', [{ type: 'lead-review', id: water.id, decision: 'approve', target: '', comments: '' }]);
-  await refused('SHEREIQI', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '' }]);
-  await step('WILFRED', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '' }]);
-  await step('WILFRED', [{ type: 'qc-review', id: water.id, decision: 'approve', target: '', comments: '' }]);
+  await step('SHEREIQI', [{ type: 'lead-review', id: dl.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await step('BAHRI', [{ type: 'lead-review', id: water.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await refused('SHEREIQI', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await step('WILFRED', [{ type: 'qc-review', id: dl.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
+  await step('WILFRED', [{ type: 'qc-review', id: water.id, decision: 'approve', target: '', comments: '', reviewed: true }]);
   // 6. Final report: prepared by the reporting duty, approved by the final approver only; then the coordinator closes.
   await step('SHEREIQI', [{ type: 'report-draft', kind: 'final', text: 'Test final report.', checker: 'SHEREIQI' }]);
   await step('SHEREIQI', [{ type: 'report-action', kind: 'final', action: 'submit', comments: '' }]);
@@ -239,10 +239,10 @@ test('full workflow with onboarded demo accounts; Normal Users see only assigned
   await put('vaps-access-roles-v1', { superUsers: ['SALIM', 'SHEREIQI', 'WILFRED', 'BAHRI'] });
   assert.deepEqual(await jobsOf('RANJITH'), []);
   assert.equal((await call('record', 'PUT', '/', { cookie: ma, params: { key: 'vaps-access-roles-v1' }, json: { value: JSON.stringify({ superUsers: ['MA001'] }), revision: ws.revisions['vaps-access-roles-v1'] + 2 } })).status, 400, 'the Administrator is not a Super User entry');
-  // Workbook access remains a separate, Super User permission (Ahmed Al Shereiqi by default).
+  // Workbooks are kept outside VAPS Central: marking a test done records "Workbook updated" with no file to open.
   const dlFile = current.operations.activities.find((a) => a.id === dl.id).files.at(-1);
-  assert.equal((await call('file', 'GET', '/', { cookie: await as('SHEREIQI'), params: { id: dlFile.id } })).status, 200);
-  assert.equal((await call('file', 'GET', '/', { cookie: await as('WILFRED'), params: { id: dlFile.id } })).status, 403);
+  assert.equal(dlFile.type, 'reference');
+  assert.equal((await call('file', 'GET', '/', { cookie: await as('SHEREIQI'), params: { id: dlFile.id } })).status, 404);
   // Account audit: invitations, activations and role changes are recorded; no tokens or passwords.
   const audit = await DB.prepare("SELECT action, detail FROM audit_log WHERE action IN ('account.invited', 'account.activated') OR record_id = 'vaps-access-roles-v1'").all();
   assert.ok(audit.results.some((a) => a.action === 'account.invited') && audit.results.some((a) => a.action === 'account.activated') && audit.results.some((a) => a.action === 'setting.saved'));
@@ -284,7 +284,7 @@ test('Normal User as QC reviewer: opens only the job that awaits their QC; unrel
   assert.equal((await call('file', 'GET', '/', { cookie: ahad, params: { id: reportFile(byId['OM-X-26-003']) } })).status, 200);
   // He performs the QC review on the server as himself.
   const pending = byId['OM-X-26-003'].operations.activities.find((a) => a.status === 'Awaiting QC');
-  const qc = await call('operations', 'POST', '/', { cookie: ahad, params: { id: 'OM-X-26-003' }, json: { commands: [{ type: 'qc-review', id: pending.id, decision: 'approve', target: '', comments: '' }], revision: 1 } });
+  const qc = await call('operations', 'POST', '/', { cookie: ahad, params: { id: 'OM-X-26-003' }, json: { commands: [{ type: 'qc-review', id: pending.id, decision: 'approve', target: '', comments: '', reviewed: true }], revision: 1 } });
   assert.equal(qc.status, 200, JSON.stringify(qc.data));
   assert.equal(qc.data.job.operations.activities.find((a) => a.id === pending.id).qcApprovedBy ?? qc.data.job.operations.activities.find((a) => a.id === pending.id).files.at(-1).qcApprovedBy, 'AHAD');
   // Once nothing awaits his action, the job closes for him again (no direct assignment).

@@ -39,7 +39,7 @@ Email runs in **test mode**: nothing is sent. To see workflow notifications in t
 
 ## Before the first job on a fresh database
 - **QC reviewer:** Settings → Authorization → Responsibilities → QC review is empty by default, and the workflow stops at QC until someone is assigned.
-- **Workbook access:** only the PVT Team Lead can view or download attached lab workbooks by default. If QC, the Chemistry Team Lead or the final approver need to open attached files, grant *View / Download workbook* in Settings → Authorization.
+- **Workbooks:** kept outside VAPS Central; nothing is uploaded. Third-party results open for the people working on the job and MA001.
 - **Cylinders:** every cylinder starts *Not checked*, and a job can only use *Ready* cylinders. The sampling team checks them in Sampling → Cylinders → Check cylinder.
 
 ## Backup and restore

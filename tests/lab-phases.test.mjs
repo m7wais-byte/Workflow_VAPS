@@ -27,7 +27,7 @@ const acts=j=>operationsFor(j).activities;
 const view=(jobs,id,extra)=>workItems(jobs,actor(id,extra),today);
 const file=n=>({id:'f'+n+tick,name:`wb-${n}.xlsx`,size:10,type:''});
 const assign=(j,a,owner,start='2026-11-02',due='2026-11-06')=>step(j,{type:'schedule',id:a.id,owner,start,due,conditions:'',notes:'Use cell 2'},a.stream==='PVT'?'SHEREIQI':'BAHRI');
-const finish=(j,a)=>{const lead=a.stream==='PVT'?'SHEREIQI':'BAHRI';if(a.external){j=step(j,{type:'external-dispatch',id:a.id,sentOn:'2026-11-02',expectedReturn:'2026-11-10',notes:''},a.owner);j=step(j,{type:'external-results',id:a.id,receivedOn:'2026-11-09',notes:'',file:file(a.id)},a.owner);j=step(j,{type:'external-submit',id:a.id,notes:''},a.owner);}else j=step(j,{type:'workbook',id:a.id,file:file(a.id)},a.owner);j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:''},lead);return step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:''},'AHAD');};
+const finish=(j,a)=>{const lead=a.stream==='PVT'?'SHEREIQI':'BAHRI';if(a.external){j=step(j,{type:'external-dispatch',id:a.id,sentOn:'2026-11-02',expectedReturn:'2026-11-10',notes:''},a.owner);j=step(j,{type:'external-results',id:a.id,receivedOn:'2026-11-09',notes:'',file:file(a.id)},a.owner);j=step(j,{type:'external-submit',id:a.id,notes:''},a.owner);}else j=step(j,{type:'workbook',id:a.id},a.owner);j=step(j,{type:'lead-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},lead);return step(j,{type:'qc-review',id:a.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');};
 
 
 const p1=(j,samples,cond=conditions,reason='')=>step(j,{type:'lab-scope',action:'release',reason,conditions:cond,samples,phase:1},'SALIM');
@@ -73,9 +73,9 @@ test('Phase 2: samples open after their Validation; selected samples need tests;
  // A sample with no Validation of its own still waits: the client selects samples from the interim report.
  assert.throws(()=>p2(j,base2().map(s=>s.sampleId==='1.02'?{...s,furtherStudy:true,chemicalTests:['Others — Water Analysis']}:s)),/interim report is not ready yet/);
  const pv=acts(j).find(a=>a.kind==='validation');j=assign(j,pv,'NASSER');
- j=step(j,{type:'workbook',id:pv.id},'NASSER');j=step(j,{type:'lead-review',id:pv.id,decision:'approve',target:'',comments:''},'SHEREIQI');
+ j=step(j,{type:'workbook',id:pv.id},'NASSER');j=step(j,{type:'lead-review',id:pv.id,decision:'approve',target:'',comments:'',reviewed:true},'SHEREIQI');
  assert.equal(interimReport(j).state,'in-progress','in preparation once Validation QC starts');assert.equal(phase2Ready(j,'1.02'),false);
- j=step(j,{type:'qc-review',id:pv.id,decision:'approve',target:'',comments:''},'AHAD');
+ j=step(j,{type:'qc-review',id:pv.id,decision:'approve',target:'',comments:'',reviewed:true},'AHAD');
  assert.equal(interimReport(j).state,'completed');assert.ok(interimReport(j).at);
  assert.equal(phase2Ready(j,'1.01'),true);assert.equal(phase2Ready(j,'1.02'),true);
  const withTests=base2().map(s=>s.sampleId==='1.02'?{...s,furtherStudy:true}:s);
