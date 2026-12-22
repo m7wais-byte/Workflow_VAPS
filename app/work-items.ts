@@ -209,7 +209,7 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
       const closer = roles.correctionApproval === me ? managesCorrections(actor) : me === administratorId && (!roles.correctionApproval || correction.openedBy === me);
       const pending = (correction.requests || []).filter((q) => q.status === 'Pending');
       for (const q of pending) {
-        if (me === administratorId) add({ ...base, role: 'Correction/Revision', button: 'Decide the request', key: `correction-request:${q.id}:${job.id}`, kind: 'review', action: `${correction.id}: ${q.what}`, status: 'Approval requested', comment: q.reason, from: q.by, fromLabel: 'Requested by', events: [], open: { tab: 'overview' } });
+        if (me === administratorId) add({ ...base, area: 'Final report', role: 'Correction/Revision', button: 'Decide the request', key: `correction-request:${q.id}:${job.id}`, kind: 'review', action: `${correction.id}: ${q.what}`, status: 'Approval requested', comment: q.reason, from: q.by, fromLabel: 'Requested by', events: [], open: { tab: 'overview' } });
         else if (q.by === me) wait({ ...base, key: `w-correction-request:${q.id}:${job.id}`, what: `${correction.id} · ${q.what}`, waitingOn: name(administratorId), since: q.at, open: { tab: 'overview' } });
       }
       if (closer) {
@@ -217,7 +217,7 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
         if (left) wait({ ...base, key, what: `${correction.id} · ${left} test(s) being corrected or approved again`, waitingOn: 'The laboratory teams', since: correction.openedAt, open: { tab: 'overview' } });
         else if (!operationComplete(job)) wait({ ...base, key, what: `${correction.id} · final report revision v${final?.version ?? 1} to be approved`, waitingOn: final?.status === 'Awaiting Approval' ? name(roles.finalApproval) : name(roles.reporting), since: correction.openedAt, open: { tab: 'reporting' } });
         else if (!final?.issuedAt) wait({ ...base, key, what: `${correction.id} · final report revision v${final?.version} to be issued to the client`, waitingOn: roles.clientApproval ? name(roles.clientApproval) : 'The job coordinator', since: final?.approvedAt, open: { tab: 'overview' } });
-        else if (!pending.length) add({ ...base, role: 'Correction/Revision', button: `Close ${correction.id}`, key: `correction:${correction.id}:${job.id}`, kind: 'task', action: `Close ${correction.id}: the revised final report is approved and issued`, status: 'Correction open', events: [], open: { tab: 'overview' } });
+        else if (!pending.length) add({ ...base, area: 'Final report', role: 'Correction/Revision', button: `Close ${correction.id}`, key: `correction:${correction.id}:${job.id}`, kind: 'task', action: `Close ${correction.id}: the revised final report is approved and issued`, status: 'Correction open', events: [], open: { tab: 'overview' } });
       }
     }
     if (final?.status === 'Awaiting Approval' && roles.finalApproval === me && hasAccess(actor, 'analysis')) add({ ...base, role: 'Final report approval', button: 'Approve final report', key: `final-approve:${job.id}`, kind: 'review', action: `Approve final laboratory report v${final.version}`, status: 'Awaiting final approval', due: job.dueDate || undefined, from: final.preparedBy, fromLabel: 'Prepared by', events: [], open: { tab: 'reporting' } });
