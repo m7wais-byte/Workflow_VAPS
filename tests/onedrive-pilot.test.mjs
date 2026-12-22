@@ -68,7 +68,7 @@ const { mf, DB, api, call } = await startSitesApi({
   login: 'app/api/auth/login/route.ts', password: 'app/api/auth/password/route.ts', job: 'app/api/jobs/[id]/route.ts',
   files: 'app/api/files/route.ts', admin: 'app/api/admin/onedrive/route.ts', jobCopy: 'app/api/jobs/[id]/onedrive/route.ts', trash: 'app/api/jobs/[id]/trash/route.ts',
   operations: 'app/api/jobs/[id]/operations/route.ts',
-}, 'export * as auth from "./server/auth.ts"; export { resetOneDriveCache, oneDriveConfig } from "./server/onedrive.ts"; export { settleBackground } from "./server/background.ts";', ENV);
+}, 'export * as auth from "./server/auth.ts"; export { resetOneDriveCache, oneDriveConfig } from "./server/onedrive.ts"; export { settleBackground } from "./server/background.ts"; export { applyOperation, isWorkbookReference } from "./app/operations-model.ts"; export { initialDirectory } from "./app/employee-directory.ts"; export { defaultAuthorization, defaultResponsibilities } from "./app/authorization.ts";', ENV);
 
 const cookieOf = (c) => c.split(';')[0];
 async function account(employeeId, password) {
@@ -384,6 +384,21 @@ test('closing a correction: refused while the revised report is not confirmed on
   ms.down = false;
   assert.equal((await run(1)).status, 200);
   assert.equal((await j.stored()).operations.corrections[0].status, 'Closed');
+});
+
+test('closing: a test marked done without a file ("checked in place") has nothing to copy and never blocks', async () => {
+  const j = await issuedJob('OM-P-26-954', 954, { files: [{ id: 'x', name: 'x' }], report: await storedOnly('Close-4.pdf') });
+  // The entry is made by the app's own command, as when an engineer marks the test done.
+  const employees = api.initialDirectory().employees, a = j.job.operations.activities[0];
+  Object.assign(a, { status: 'In Progress', files: [], start: day, due: day });
+  const marked = api.applyOperation(j.job, { type: 'workbook', id: a.id, notes: 'Done' }, { id: a.owner, employees, policy: api.defaultAuthorization(employees.map((e) => e.id)), roles: api.defaultResponsibilities }, at);
+  const act = marked.operations.activities[0]; assert.ok(act.files.length && act.files.every(api.isWorkbookReference));
+  act.status = 'Completed';
+  await DB.prepare('UPDATE jobs SET payload = ? WHERE id = ?').bind(JSON.stringify({ ...marked, status: 'Completed', operations: { ...marked.operations, finalReports: j.job.operations.finalReports } }), 'OM-P-26-954').run();
+  const done = await j.run(close, 1);
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  const rows = (await DB.prepare("SELECT name, status FROM onedrive_files WHERE job_id = 'OM-P-26-954'").all()).results;
+  assert.deepEqual(rows, [{ name: 'Close-4.pdf', status: 'ok' }], 'no copy is queued for the entry without a file');
 });
 
 test('not configured: Workflow VAPS works as before and no Microsoft service is contacted', async () => {
