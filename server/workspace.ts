@@ -210,6 +210,9 @@ export function checkJobSave(ctx: Context, actor: Actor, stored: JobRecord | und
     if (stored.trash) throw fail(409, "This job is in Trash. Restore it before making changes.");
     for (const field of immutableFields) if (!same(stored[field], proposed[field])) throw fail(400, "The job's identity fields cannot be changed.");
     if (!same(stored.operations, proposed.operations) || !same(stored.trash, proposed.trash)) throw fail(400, "Workflow records change only through workflow actions. Refresh the job and retry.");
+    // A completed Sampling Preparation is locked; a late or stale save never takes it back (finding F1, 1 Dec).
+    const prep = (j: JobRecord) => j.stages?.find((s) => s.name === "Sampling Preparation")?.status;
+    if (prep(stored) === "Completed" && prep(proposed) !== "Completed") throw fail(409, "Sampling Preparation is already completed and locked.");
     if (!canOpenJob(stored, actor)) throw fail(403, noJobAccessMessage);
     if (isDraft(stored) && !hasAccess(actor, "createJob")) throw fail(403, "You are not authorized to edit draft jobs.");
     const changed = (k: keyof JobRecord) => !same(stored[k], proposed[k]);
@@ -266,8 +269,11 @@ function readCommands(value: unknown): Command[] {
   return value as Command[];
 }
 
+/** Checked after the commands are accepted and before anything is written; throws to refuse (server/onedrive.ts closingGate). */
+export type BeforeWrite = (job: JobRecord, commands: Command[]) => Promise<void>;
+
 /** Saves a job from the job editor, optionally followed by workflow commands (Send to Sampling). */
-export async function saveJob(db: D1Database, ctx: Context, who: Who, id: string, body: { job?: unknown; revision?: unknown; commands?: unknown }, at = new Date().toISOString()) {
+export async function saveJob(db: D1Database, ctx: Context, who: Who, id: string, body: { job?: unknown; revision?: unknown; commands?: unknown }, beforeWrite: BeforeWrite, at = new Date().toISOString()) {
   const jobs = await loadJobs(db), all = [...jobs.values()].map((s) => s.job);
   const stored = jobs.get(id), proposed = body.job as JobRecord;
   const actor = actorFor(ctx, who.employeeId, all);
@@ -280,7 +286,7 @@ export async function saveJob(db: D1Database, ctx: Context, who: Who, id: string
   checkJobSave(ctx, actor, stored?.job, proposed, all);
   let next = finalize(stored?.job, proposed, who, ctx.values, at);
   const commands = body.commands === undefined ? [] : readCommands(body.commands);
-  if (commands.length) next = runCommands(ctx, actor, next, commands, at, !stored);
+  if (commands.length) { next = runCommands(ctx, actor, next, commands, at, !stored); await beforeWrite(next, commands); }
   const revision = await writeJob(db, id, next, stored?.revision ?? 0, who, at, stored ? "job.saved" : "job.created", commands.length ? { commands: commands.map((c) => c.type) } : {});
   return { job: next, revision, change: { before: stored?.job, after: next, revision, allJobs: all } as JobChange };
 }
@@ -296,13 +302,14 @@ function runCommands(ctx: Context, actor: Actor, job: JobRecord, commands: Comma
 }
 
 /** Applies workflow commands on the server with the session's employee as the actor (sampling, scope, lab, QC, approvals). */
-export async function runJobOperations(db: D1Database, ctx: Context, who: Who, id: string, body: { commands?: unknown; revision?: unknown }, at = new Date().toISOString()) {
+export async function runJobOperations(db: D1Database, ctx: Context, who: Who, id: string, body: { commands?: unknown; revision?: unknown }, beforeWrite: BeforeWrite, at = new Date().toISOString()) {
   const jobs = await loadJobs(db), stored = jobs.get(id);
   const actor = actorFor(ctx, who.employeeId, [...jobs.values()].map((s) => s.job));
   if (!stored || !withRecords(ctx.values, () => canOpenJob(stored.job, actor))) throw fail(stored ? 403 : 404, stored ? noJobAccessMessage : "Job no longer exists.");
   if (body.revision !== stored.revision) throw fail(409, "This job was changed by someone else. The workspace will reload with the saved version; your change was not saved.");
   const commands = readCommands(body.commands);
   const next = runCommands(ctx, actor, stored.job, commands, at);
+  await beforeWrite(next, commands);
   const revision = await writeJob(db, id, next, stored.revision, who, at, "job.command", { commands: commands.map((c) => c.type) });
   return { job: next, revision, change: { before: stored.job, after: next, revision, allJobs: [...jobs.values()].map((s) => s.job) } as JobChange };
 }

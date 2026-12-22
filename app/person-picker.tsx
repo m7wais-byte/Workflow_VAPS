@@ -9,18 +9,20 @@ const deptName = (id: string, departments?: Dept[]) => departments?.find((d) => 
 
 /**
  * Options for every person-assignment picker: the full active directory, grouped by department, with the current
- * user marked "(you)". `first` (e.g. the responsible team) is listed on top. An inactive current value stays visible, disabled.
+ * user marked "(you)". `first` (e.g. the responsible team) is listed on top. `eligible` narrows the list (laboratory
+ * work: operations-model `assignable`). An inactive or no longer eligible current value stays visible, disabled.
  */
-export function PersonOptions({ employees, departments, me, current, first = [], firstLabel, exclude = [] }: { employees: Employee[]; departments?: Dept[]; me?: string; current?: string; first?: string[]; firstLabel?: string; exclude?: string[] }) {
-  const label = (e: Employee) => e.name + (e.id === me ? ' (you)' : '') + (e.active ? '' : ' (inactive)');
-  const pool = employees.filter((e) => (e.active || e.id === current) && !exclude.includes(e.id));
+export function PersonOptions({ employees, departments, me, current, first = [], firstLabel, exclude = [], eligible }: { employees: Employee[]; departments?: Dept[]; me?: string; current?: string; first?: string[]; firstLabel?: string; exclude?: string[]; eligible?: (e: Employee) => boolean }) {
+  const ok = (e: Employee) => e.active && (!eligible || eligible(e));
+  const label = (e: Employee) => e.name + (e.id === me ? ' (you)' : '') + (!e.active ? ' (inactive)' : ok(e) ? '' : ' (not eligible)');
+  const pool = employees.filter((e) => (ok(e) || e.id === current) && !exclude.includes(e.id));
   // A person named twice in the suggested list (for example a team lead who is also a team member) is offered once.
   const top = [...new Set(first)].map((id) => pool.find((e) => e.id === id)).filter((e): e is Employee => !!e);
   const rest = pool.filter((e) => !top.includes(e));
   const groups = [...new Set(rest.map((e) => e.departmentId))].sort((a, b) => deptName(a, departments).localeCompare(deptName(b, departments)));
   return <>
-    {top.length > 0 && <optgroup label={firstLabel || 'Suggested'}>{top.map((e) => <option key={e.id} value={e.id} disabled={!e.active}>{label(e)}</option>)}</optgroup>}
-    {groups.map((g) => <optgroup key={g} label={deptName(g, departments)}>{rest.filter((e) => e.departmentId === g).sort((a, b) => a.name.localeCompare(b.name)).map((e) => <option key={e.id} value={e.id} disabled={!e.active}>{label(e)}</option>)}</optgroup>)}
+    {top.length > 0 && <optgroup label={firstLabel || 'Suggested'}>{top.map((e) => <option key={e.id} value={e.id} disabled={!ok(e)}>{label(e)}</option>)}</optgroup>}
+    {groups.map((g) => <optgroup key={g} label={deptName(g, departments)}>{rest.filter((e) => e.departmentId === g).sort((a, b) => a.name.localeCompare(b.name)).map((e) => <option key={e.id} value={e.id} disabled={!ok(e)}>{label(e)}</option>)}</optgroup>)}
   </>;
 }
 

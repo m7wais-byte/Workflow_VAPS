@@ -247,9 +247,14 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
     const groups = new Map<string, typeof o.scope>();
     for (const r of o.scope) { const k = r.stream + '|' + r.at + (r.validationRequest ? '|validation' : ''); groups.set(k, [...(groups.get(k) || []), r]); }
     for (const [k, records] of groups) {
-      const stream = records[0].stream, planner = roles[streamLead(stream)], ids = new Set(records.map((r) => r.id));
-      const acts = o.activities.filter((a) => ids.has(a.scopeId) && a.required);
-      const toPlanHere = records.filter((r) => r.validationRequest && !r.plannedAt);
+      const ids = new Set(records.map((r) => r.id)), all = o.activities.filter((a) => ids.has(a.scopeId) && a.required);
+      // Each team's lead is alerted for that team's steps only: the GC step of a PVT Validation is Chemistry work
+      // (finding of 2 Dec: the PVT lead's alert counted it and the Chemistry lead never got one).
+      const own = records[0].stream, others = (['PVT', 'Chemical'] as const).filter((x) => x !== own && all.some((a) => a.stream === x));
+      for (const stream of [own, ...others]) {
+      const planner = roles[streamLead(stream)], cross = stream !== own;
+      const acts = all.filter((a) => a.stream === stream);
+      const toPlanHere = cross ? [] : records.filter((r) => r.validationRequest && !r.plannedAt);
       // A scope alert stays while work is unassigned or Validation is unplanned, or for two days after the scope was added.
       if (!toPlanHere.length && (!acts.some((a) => a.status !== 'Completed') || (!acts.some((a) => !a.owner) && records[0].at.slice(0, 10) < addDaysIso(today, -2)))) continue;
       const both = records.some((r) => (r.id.startsWith('labscope:') && r.sampleIds.some(sampleBoth)) || (r.linkId && o.scope.some((x) => x.linkId === r.linkId && x.stream !== r.stream)));
@@ -257,11 +262,15 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
       if (planner !== me || !hasAccess(actor, 'analysis')) continue;
       const unassigned = acts.filter((a) => !a.owner).length, extended = records.some((r) => r.source === 'Additional work'), validation = records.every((r) => r.id.startsWith('addval:') || r.validationRequest), requested = records.every((r) => r.validationRequest);
       const customs = new Set(acts.filter((a) => a.custom).map((a) => a.scopeId));
-      alert({ key: `scope:${job.id}:${k}`, kind: 'scope', jobId: job.id, jobNumber: job.jobNumber, headline: requested && toPlanHere.length ? 'Validation requested · choose the steps' : requested ? 'Validation steps planned' : validation ? 'Validation added' : extended ? `${teamName(stream)} scope extended` : `New ${teamName(stream)} scope added`,
-        samples: [...new Set(records.flatMap((r) => r.sampleIds))].map(containerOf).join('; '), scope: [...new Set(records.map((r) => r.validationRequest ? (r.plannedAt ? 'Validation: ' + acts.filter((a) => a.scopeId === r.id).map((a) => a.title).join(', ') : 'Validation (steps to plan)') : r.id.startsWith('addval:') ? 'Validation: ' + r.notes : r.title + (customs.has(r.id) ? ' (custom test)' : '') + (acts.find((a) => a.scopeId === r.id)?.external ? ' (External · ' + acts.find((a) => a.scopeId === r.id)!.external!.provider + ')' : '')))].join(', '),
+      // Steps listed by their own activities (planned Validation, Validation added later, or the other team's share).
+      const steps = (r: typeof records[number]) => acts.filter((a) => a.scopeId === r.id).map((a) => a.title).join(', ');
+      const here = cross ? records.filter((r) => acts.some((a) => a.scopeId === r.id)) : records;
+      alert({ key: `scope:${job.id}:${k}${cross ? ':' + stream : ''}`, kind: 'scope', jobId: job.id, jobNumber: job.jobNumber, headline: cross ? `${teamName(stream)} step${acts.length === 1 ? '' : 's'} in ${teamName(own)} Validation` : requested && toPlanHere.length ? 'Validation requested · choose the steps' : requested ? 'Validation steps planned' : validation ? 'Validation added' : extended ? `${teamName(stream)} scope extended` : `New ${teamName(stream)} scope added`,
+        samples: [...new Set(here.flatMap((r) => r.sampleIds.filter((id) => acts.some((a) => a.scopeId === r.id && a.sampleId === id) || !cross)))].map(containerOf).join('; '), scope: [...new Set(here.map((r) => cross ? (validation ? 'Validation: ' : r.title + ': ') + steps(r) : r.validationRequest ? (r.plannedAt ? 'Validation: ' + steps(r) : 'Validation (steps to plan)') : r.id.startsWith('addval:') ? 'Validation: ' + (all.some((a) => a.scopeId === r.id) ? steps(r) : r.notes) : r.title + (customs.has(r.id) ? ' (custom test)' : '') + (acts.find((a) => a.scopeId === r.id)?.external ? ' (External · ' + acts.find((a) => a.scopeId === r.id)!.external!.provider + ')' : '')))].join(', '),
         destination: both ? 'Both' : stream, by: records[0].addedBy, at: records[0].at, planner,
         assignee: [...new Set(acts.map((a) => a.owner).filter(Boolean))].map(name).join(', ') || undefined,
-        button: toPlanHere.length ? 'Plan Validation' : unassigned ? `Assign ${unassigned}` : 'Open scope', open: { tab: 'laboratory?stream=' + stream + (toPlanHere.length ? '&plan=' + encodeURIComponent(toPlanHere[0].id) : '') }, keys: [`scope:${job.id}:${k}`] });
+        button: toPlanHere.length ? 'Plan Validation' : unassigned ? `Assign ${unassigned}` : 'Open scope', open: { tab: 'laboratory?stream=' + stream + (toPlanHere.length ? '&plan=' + encodeURIComponent(toPlanHere[0].id) : '') }, keys: [`scope:${job.id}:${k}${cross ? ':' + stream : ''}`] });
+      }
     }
     // Assignment alerts, grouped per job, team and assigner, while the assigned work has not been started yet.
     const assignGroups = new Map<string, { list: ActivityRecord[]; at: string; by: string; reassigned: boolean }>(), moved = new Map<string, { list: ActivityRecord[]; at: string; by: string; to: string }>();

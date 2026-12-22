@@ -249,3 +249,20 @@ test('Validation release allows missing reservoir conditions and only Restoratio
  assert.equal(operationsFor(planned).conditions.pressure,'2100','values entered for Restoration become the job conditions shown in Job Details');
  assert.equal(operationsFor(planned).labScopes.at(-1).conditions.pressure,'','the released scope version is not rewritten');
 });
+
+// Owner test of 2 Dec: the PVT lead's alert counted the GC step, which is Chemistry work, and the Chemistry lead never got one.
+test('a Validation with GC: the PVT lead is alerted for the PVT steps, the Chemistry lead for GC, and GC review goes to the Chemistry lead',()=>{
+ let j=release(approved(),[e('1.01',{fluidType:'Black Oil',validation:true,validationSteps:['Opening Pressure','GC','PV']}),e('1.02',{excluded:true,exclusionReason:'x'}),e('1.03',{excluded:true,exclusionReason:'x'})]);
+ assert.deepEqual(acts(j).map(a=>a.title+':'+a.stream),['Opening Pressure:PVT','GC:Chemical','PV:PVT']);
+ const pvt=view([j],'SHEREIQI').alerts.filter(a=>a.kind==='scope');
+ assert.equal(pvt.length,1);assert.equal(pvt[0].scope,'Validation: Opening Pressure, PV');assert.equal(pvt[0].button,'Assign 2');
+ const chem=view([j],'BAHRI').alerts.filter(a=>a.kind==='scope');
+ assert.equal(chem.length,1,'the Chemistry lead gets the GC alert');
+ assert.equal(chem[0].headline,'Chemistry step in PVT Validation');assert.equal(chem[0].scope,'Validation: GC');assert.equal(chem[0].button,'Assign 1');
+ assert.equal(chem[0].destination,'Chemical');assert.match(chem[0].open.tab,/stream=Chemical/);assert.notEqual(chem[0].key,pvt[0].key);
+ const gc=acts(j).find(a=>a.title==='GC');j=assign(j,gc,'YAQEEN');
+ assert.equal(view([j],'BAHRI').alerts.filter(a=>a.kind==='scope')[0].button,'Open scope','assigned: the alert stays two days as a heads-up');
+ j=step(j,{type:'workbook',id:gc.id,file:file('gc')},'YAQEEN');
+ assert.ok(view([j],'BAHRI').actions.some(i=>i.key===`review:${gc.id}:${j.id}`),'GC review goes to the Chemistry lead');
+ assert.ok(!view([j],'SHEREIQI').actions.some(i=>i.key===`review:${gc.id}:${j.id}`),'and not to the PVT lead');
+});

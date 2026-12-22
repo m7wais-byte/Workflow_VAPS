@@ -130,14 +130,23 @@ export function labStatus(a:ActivityRecord):LabStatus{
 /** The assignee's employee record is missing or inactive. Shown as a flag; the assignment is never changed automatically. Team membership does not limit assignment. */
 export const teamMismatch=(a:ActivityRecord,_teams?:LabTeams|null,_roles?:Responsibilities,employees?:Employee[])=>!!a.owner&&a.status!=='Completed'&&!!employees&&!employees.some(e=>e.id===a.owner&&e.active);
 /**
- * Everyone a lead or coordinator can assign: the full active employee directory, from every department, including the
- * lead themselves. The stream's team members and its lead come first. Assigning never grants a permission; the
+ * Everyone a lead or coordinator can assign: every eligible employee (`assignable`), from every department, including
+ * the lead themselves. The stream's team members and its lead come first. Assigning never grants a permission; the
  * assignment itself lets the employee act on that one task.
  */
 export function assignmentEngineers(actor:Actor,stream?:Stream):string[]{
  const first=stream?[...(actor.teams?.[stream]||[]),holder(actor,streamLead(stream))]:[];
- return [...new Set([...first,...actor.employees.map(e=>e.id)].filter(Boolean))].filter(id=>actor.employees.some(e=>e.id===id&&e.active));
+ return [...new Set([...first,...actor.employees.map(e=>e.id)].filter(Boolean))].filter(id=>actor.employees.some(e=>e.id===id&&assignable(e)));
 }
+/** Drivers: the Transport department (the same rule as the dispatch form). */
+export const isDriver=(e:Pick<Employee,'departmentId'|'role'>)=>e.departmentId==='transport'||e.role==='transport';
+/**
+ * Who may be given laboratory work (owner decision D5, 7–8 Dec): any active employee from any department, except
+ * management (MA001) and drivers. Checked here for every new assignee, so the server refuses what the lists hide.
+ */
+export const assignable=(e:Employee)=>e.active&&e.id!==administratorId&&!isDriver(e);
+const notAssignable=(e:Employee)=>`${e.name} cannot be given laboratory work: management (MA001) and drivers are not assigned tests. Select another employee.`;
+function eligible(actor:Actor,id:string){const e=actor.employees.find(x=>x.id===id);if(!e?.active)throw Error('Select an active employee.');if(!assignable(e))throw Error(notAssignable(e));}
 /** Passes with the area permission, or with job access when the employee is assigned to this exact work. */
 function requireAssigned(actor:Actor,permission:Permission,assigned:boolean){if(!hasAccess(actor,permission)&&!(assigned&&hasAccess(actor,'jobDetails')))throw Error('This action is not assigned to your active profile or permission.');}
 /** Work on this job that is assigned to the employee personally (sampling team, driver, laboratory owner). */
@@ -245,7 +254,7 @@ export function labScopeProblems(job:JobRecord,samples:Omit<SampleScope,'contain
   if(e?.by!=='Third-party')return;
   if(!e.provider?.trim())problems.push(label+': “'+what+'” is performed by a third-party laboratory; enter the provider/laboratory name.');
   if(e.expectedReturn&&!/^\d{4}-\d{2}-\d{2}$/.test(e.expectedReturn))problems.push(label+': “'+what+'” needs a valid expected return date.');
-  if(e.coordinator&&actor){const c=e.coordinator;if(!actor.employees.some(x=>x.id===c&&x.active))problems.push(label+': the internal coordinator for “'+what+'” must be an active employee.');}
+  if(e.coordinator&&actor){const c=e.coordinator,x=actor.employees.find(x=>x.id===c);if(!x?.active)problems.push(label+': the internal coordinator for “'+what+'” must be an active employee.');else if(!assignable(x))problems.push(label+': '+notAssignable(x));}
  };
  for(const s of samples){
   const label='Sample '+s.sampleId;const tests=[...s.pvtTests,...s.chemicalTests];const custom=s.customTests||[];const validation=entryValidation(s);
@@ -526,7 +535,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
    const source=previous&&!(command.phase===2&&previous.phase===1)?'Additional work':'Original request';
    const day=now.slice(0,10);
    /** A coordinator chosen in the scope is assigned on release, only for the stream whose team they belong to. */
-   const coordinate=(a:ActivityRecord,e?:ExecutionChoice)=>{const c=e?.by==='Third-party'?e.coordinator:'';if(!c||!actor.employees.some(x=>x.id===c&&x.active))return;a.owner=c;a.start=day;a.due=e?.expectedReturn||'';a.status='Scheduled';a.history=[{at:now,by:actor.id,action:'assigned',to:c,comments:'Internal coordinator for third-party work ('+(e?.provider||'').trim()+')'}];};
+   const coordinate=(a:ActivityRecord,e?:ExecutionChoice)=>{const c=e?.by==='Third-party'?e.coordinator:'';if(!c||!actor.employees.some(x=>x.id===c&&assignable(x)))return;a.owner=c;a.start=day;a.due=e?.expectedReturn||'';a.status='Scheduled';a.history=[{at:now,by:actor.id,action:'assigned',to:c,comments:'Internal coordinator for third-party work ('+(e?.provider||'').trim()+')'}];};
    const conditionText=(title:string,notes:string)=>title==='Restoration'?`${command.conditions.pressure} ${command.conditions.pressureUnit}; ${command.conditions.temperature} ${command.conditions.temperatureUnit}`:title==='Water Check'?'Check for water on the sample side.':[command.conditions.notes,notes].filter(Boolean).join(' · ');
    for(const s of samples){
     if(s.excluded)continue;
@@ -676,8 +685,9 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   break;
  }
  case 'schedule':{
-  // The responsible team lead assigns; any active employee (any department, the lead included) can be chosen.
-  const a=currentActivity();requireRole(actor,'analysis',streamLead(a.stream));active(actor,command.owner);
+  // The responsible team lead assigns; any eligible employee (any department, the lead included) can be chosen.
+  // Rescheduling keeps the current assignee even if they would no longer be offered.
+  const a=currentActivity();requireRole(actor,'analysis',streamLead(a.stream));if(command.owner===a.owner)active(actor,command.owner);else eligible(actor,command.owner);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(command.start)||!/^\d{4}-\d{2}-\d{2}$/.test(command.due)||command.due<command.start)throw Error('Enter a planned start and a due date on or after it.');
   if(a.status==='Completed')throw Error('Completed work is retained; request additional work instead.');
   if(command.owner!==a.owner&&['Workbook Submitted','Awaiting QC','QC Returned'].includes(a.status))throw Error('This test is under review. Finish the review before reassigning it.');

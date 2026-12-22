@@ -18,6 +18,8 @@
 import type { JobRecord } from "../app/page";
 import { audit } from "./auth";
 import { filePurposes, sectionFolder, type FilePurpose, type FileSection } from "../app/file-routing";
+import { isWorkbookReference, operationsFor, type Command } from "../app/operations-model";
+import { fail } from "./http";
 
 export type OneDriveConfig = { tenant: string; clientId: string; parentUrl: string; key: string; expectedAccount: string };
 /** "queued": the copy continues after the reply (Microsoft was slow); the job's OneDrive panel shows the outcome. */
@@ -361,6 +363,49 @@ export async function syncJob(env: Record<string, unknown>, db: D1Database, buck
     return left ? { status: "queued", message: `${left} file${left === 1 ? "" : "s"} will be copied to OneDrive on the next save or Retry.` } : { status: "ok" };
   } catch (e) { return { status: "error", message: safeMessage(e) + " The originals are saved in VAPS Central." }; }
 }
+
+/** Commands that close a job for good. Earlier steps never wait for OneDrive (owner decision, 21 Dec). */
+const closingCommands: Command["type"][] = ["client-disposal"];
+
+/** Every file the job record holds, all versions included, with the purpose that decides its folder. An upload that was never attached is not one of them, nor is a test marked done without a file ("checked in place"). */
+function attachedFiles(job: JobRecord) {
+  const o = operationsFor(job), out = new Map<string, { name: string; purpose: FilePurpose }>();
+  const add = (f: { id: string; name: string; type?: string } | undefined, purpose: FilePurpose) => { if (f?.id && !isWorkbookReference(f) && !out.has(f.id)) out.set(f.id, { name: f.name, purpose }); };
+  for (const r of o.samplingReports) add(r.file, "sampling-sheet");
+  for (const a of o.activities) for (const f of a.files || []) add(f, a.external ? "external-results" : "lab-workbook");
+  for (const r of o.finalReports) add(r.file, "final-report");
+  return out;
+}
+
+/**
+ * The job's files that OneDrive has not confirmed, after one more try at copying each of them. Required files are the
+ * ones attached to the job record, its scope-of-work attachment, and any sampling report PDF someone sent to OneDrive.
+ * A file from before the OneDrive connection has no row yet: it is routed here, so it is copied rather than blocking for ever.
+ */
+export async function unconfirmedCopies(env: Record<string, unknown>, db: D1Database, bucket: R2Bucket | undefined, job: JobRecord, who: Who, at = new Date().toISOString(), budgetMs = 15_000): Promise<{ name: string; message: string }[]> {
+  if (!oneDriveConfig(env)) return [];
+  const started = Date.now(), attached = attachedFiles(job);
+  await routeScopeAttachment(db, job, at);
+  for (const [fileId, f] of attached) await routeFile(db, fileId, job.id, f.purpose, f.name, at);
+  const a = job.scopeOfWorkAttachment as ScopeAttachment | undefined;
+  const scopeId = a?.dataUrl ? "scope-" + (await sha256(a.dataUrl)).slice(0, 40) : "";
+  const { results } = await db.prepare("SELECT file_id, name, purpose, status FROM onedrive_files WHERE job_id = ? AND status <> 'ok' ORDER BY updated_at, file_id").bind(job.id).all<{ file_id: string; name: string; purpose: FilePurpose; status: string }>();
+  const missing: { name: string; message: string }[] = [];
+  for (const f of results.filter((r) => attached.has(r.file_id) || r.file_id === scopeId || r.purpose === "sampling-report")) {
+    const copy: FileStatus = Date.now() - started > budgetMs ? { status: "queued", message: "Not copied yet." } : await mirrorFile(env, db, bucket, f.file_id, who, at);
+    if (copy.status !== "ok") missing.push({ name: f.name, message: copy.message || "OneDrive did not confirm the copy." });
+  }
+  return missing;
+}
+
+/** Refuses the closing step while a required file is not confirmed on OneDrive. Nothing is written when it refuses. */
+export const closingGate = (env: Record<string, unknown>, db: D1Database, bucket: R2Bucket | undefined, who: Who) => async (job: JobRecord, commands: Command[]) => {
+  if (!commands.some((c) => closingCommands.includes(c.type))) return;
+  const missing = await unconfirmedCopies(env, db, bucket, job, who);
+  if (!missing.length) return;
+  const names = missing.slice(0, 5).map((f) => f.name).join(", ") + (missing.length > 5 ? ` and ${missing.length - 5} more` : "");
+  throw fail(422, `This job cannot be closed yet: ${missing.length} file${missing.length === 1 ? " is" : "s are"} not confirmed on OneDrive (${names}). ${missing[0].message} The files are safe in VAPS Central. Try again in a few minutes; the copy is retried each time.`);
+};
 
 /** What the job page shows. The folder link is shown only to people who can open the job; OneDrive's own sharing decides who can open it. */
 export async function jobSyncStatus(env: Record<string, unknown>, db: D1Database, jobId: string) {

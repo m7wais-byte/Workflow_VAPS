@@ -293,7 +293,7 @@ Builds on `main` after PR #7 (Restoration requires reservoir conditions at plann
 - **Defaults:** PVT fluid tests (Black Oil and Gas Condensate) → PVT. Water Analysis, Compositional Analysis, SARA, Pour Point, Wax Content, Asphaltene Content, WAT and the new **Sulphur Content** and **Sulphur Asphaltene** → Chemical. **EOR** keeps its ID, is shown under step 5 Other tests and has no default team. Saved routing always wins.
 - **Unassigned tests** show "no default team". On a sample sent to both teams the scope owner must choose the team before release (editor check); on a single-team sample the test goes with the sample. Changing a default later never moves released work.
 - **Routing to leads is unchanged:** PVT work → PVT Team Lead (Ahmed Al Shereiqi), Chemical → Chemical Team Lead (Al Yaqdhan Al Bahri), Both → each lead for their part. Team routing and individual assignment stay separate.
-- **Assignment pickers** (sampling engineer and supporting team, driver, PVT/Chemical tests, bulk assign, each Validation step, reassignment, third-party internal coordinator) list the full active directory grouped by department, the responsible team first, the current user marked "(you)". The model accepts any active employee; team lists only order the picker. The assignee acts on that task through the assignment (job-details access is enough) and sees it in My work. Who may assign (the lead duty + laboratory access) and who reviews or approves (lead, QC, sampling and final approvers) keep their permission and duty checks.
+- **Assignment pickers** (sampling engineer and supporting team, driver, PVT/Chemical tests, bulk assign, each Validation step, reassignment, third-party internal coordinator) list the full active directory grouped by department, the responsible team first, the current user marked "(you)". The model accepts any active employee; team lists only order the picker. *Laboratory work (21 Dec, owner decision D5):* PVT/Chemical tests, bulk assign, Validation steps and the third-party internal coordinator offer every eligible employee, which excludes MA001 (management) and drivers (Transport); the server refuses a new assignee outside that rule, and an existing assignee can still be rescheduled. The sampling crew, driver and cylinder pickers are unchanged. The assignee acts on that task through the assignment (job-details access is enough) and sees it in My work. Who may assign (the lead duty + laboratory access) and who reviews or approves (lead, QC, sampling and final approvers) keep their permission and duty checks.
 - **Schedule overlap (advisory):** pickers show the employee's overlapping scheduled work across jobs: job ID, task, scheduled dates and the exact overlap (an existing task ending 12 Nov and a new one starting 11 Nov shows 11–12 November). It refreshes on employee or date change, excludes the assignment being edited, says "Availability not checked" when dates are missing, and never blocks. Laboratory tasks use their planned start/due; sampling and driver assignments have no dates of their own, so they use the job's Job Date → Due Date and are labelled "(job dates)".
 - **Task screen:** one header (job, task, sample/container, status, test due, next action with the main button), **Job details** (reservoir pressure and temperature with units or "Not provided", client, field/well, sampling type, job due, scope notes), non-duplicated instructions, then the work; workbook versions and history are collapsed. When a task is open the job header shrinks to one line. The sampling data review has a "Go to your decision" button; sampling screens show the job due date; "PVT Lab" labels inside the app now read "Laboratory".
 - **Restoration:** reservoir values Ahmed enters when adding Restoration become the job's conditions (shown in Job details); the released scope version keeps its own record. Saved values are prefilled.
@@ -405,3 +405,23 @@ composition analysis. It does not read or change jobs.
 ## Employee sign-in and server-side permissions (November 2026)
 
 The Sites edition signs each employee in with an individual username and password; the server session identifies the employee and every read and change is re-checked on the server with the existing workflow rules. The "Demo: view as employee" selector is removed from both editions. Records are held in shared server storage (D1, and R2 for files); nothing is imported from browsers automatically. Details, deployment configuration, verification and remaining blockers: [AUTHENTICATION.md](AUTHENTICATION.md).
+
+## Phase 1 fixes (21 December 2026)
+- **Saving (findings of 1 Dec).**
+  - Typing and checklist ticks are saved together after 1.5 s without changes, or at once when a text field loses focus, the page is hidden or closed, or the employee signs out.
+  - Complete, Approve, Submit, Save Draft and workflow actions save at once, and their save carries any waiting edits.
+  - An unchanged job is never sent. A server reply is shown only when no newer save of that job is waiting, so an older reply never takes the screen back (the preparation that went back to In Progress).
+  - A completed Sampling Preparation is locked in the editor and on the server (409).
+  - The job editor shows *Saving… / All changes saved / Not saved* below the top bar.
+- **GC alert.** A Validation scope alerts each team's lead for that team's steps only. The PVT lead no longer counts GC; the Chemistry lead gets a "Chemistry step in PVT Validation" alert. GC review already went to the Chemistry lead.
+- **Closing waits for OneDrive (owner decision, 21 Dec).**
+  - Recording the client's approval (`client-disposal`) is the step that closes a job. The server refuses it while a file attached to the job is not confirmed on OneDrive (`closingGate`, server/onedrive.ts).
+  - Missing copies are tried again first. Every earlier step, approval and issue included, works without OneDrive.
+- **OneDrive panel.**
+  - The count and the badge come from one count.
+  - A copy OneDrive has not confirmed counts as in progress.
+  - The panel re-reads every 5 s for 30 s, then every 20 s, for up to 5 minutes, and after every job upload.
+  - A late answer for an older read is ignored.
+- **Job briefing badge.** Not started · Started · in progress · Completed (or *Completed · report not issued*) · Reopened · additional work.
+- **Laboratory assignment lists.** See *Assignment pickers* above (D5).
+

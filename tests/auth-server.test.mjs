@@ -210,6 +210,19 @@ test('spoofing: the acting employee is always the session, never a value in the 
   assert.deepEqual(audited, { account_id: accounts.SALIM.id, actor_id: 'SALIM' });
 });
 
+test('a completed Sampling Preparation cannot be saved back to In Progress (finding F1)', async () => {
+  const salim = await signIn('SALIM');
+  const all = (await call('workspace', 'GET', '/api/workspace', { cookie: salim })).data.jobs;
+  const done = all.find((j) => !j.job.trash && j.job.stages?.some((s) => s.name === 'Sampling Preparation' && s.status === 'Completed'));
+  assert.ok(done, 'a demo job with a completed preparation');
+  const back = { ...done.job, stages: done.job.stages.map((s) => s.name === 'Sampling Preparation' ? { ...s, status: 'In Progress' } : s) };
+  const refused = await call('job', 'PUT', '/api/jobs/' + done.job.id, { cookie: salim, params: { id: done.job.id }, json: { job: back, revision: done.revision } });
+  assert.equal(refused.status, 409);
+  assert.match(refused.data.error, /already completed and locked/);
+  const after = (await call('workspace', 'GET', '/api/workspace', { cookie: salim })).data.jobs.find((j) => j.job.id === done.job.id);
+  assert.equal(after.revision, done.revision, 'nothing was stored');
+});
+
 test('permissions: settings, accounts and Trash need their own permission', async () => {
   const nasser = await signIn('NASSER'), ma = await signIn('MA001');
   const policyPut = (cookie, revision = 0) => call('record', 'PUT', '/api/workspace/records/vaps-authorization-v1', { cookie, params: { key: 'vaps-authorization-v1' }, json: { value: JSON.stringify({ createJob: ['NASSER'] }), revision } });
