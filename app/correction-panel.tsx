@@ -35,7 +35,7 @@ export function CorrectionPanel({ job, actor, onCommand }: { job: JobRecord; act
       {!!c.requests?.length && <><h4>Requests to add work</h4><ul className="correction-requests">{c.requests.map((q) => <li key={q.id}>
         <strong>{q.what}</strong> · {q.status === 'Pending' ? 'Waiting for MA001' : q.status}
         <p>{name(q.by)} · {ukDateTime(q.at)}: {q.reason}</p>
-        {q.decidedAt && <p>{q.status} by {name(q.decidedBy)} · {ukDateTime(q.decidedAt)}{q.comments ? `: ${q.comments}` : ''}{q.kind === 'work' && q.status === 'Approved' ? (q.usedAt ? ` · added ${ukDateTime(q.usedAt)}` : ' · not added yet') : ''}</p>}
+        {q.decidedAt && <p>{q.status} by {name(q.decidedBy)} · {ukDateTime(q.decidedAt)}{q.comments ? `: ${q.comments}` : ''}{q.kind === 'work' && q.status === 'Approved' ? (q.usedAt ? ` · added ${ukDateTime(q.usedAt)}: ${q.added || '—'}` : ' · not added yet') : ''}</p>}
         {admin && c.status === 'Open' && q.status === 'Pending' && <Decide request={q} onCommand={onCommand} />}
       </li>)}</ul></>}
       {c.status === 'Open' && hasAccess(actor, 'analysis') && <details className="return-form"><summary>Ask to add other work</summary><div className="return-form-inline">

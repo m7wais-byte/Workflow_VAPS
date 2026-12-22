@@ -449,7 +449,7 @@ The Sites edition signs each employee in with an individual username and passwor
   - Reopened tests go back to their engineers as above. The final report gets a new revision, noted with the correction number (COR-1, COR-2…), and the issued version stays in the record.
   - One correction is open at a time. While it is open, adding work needs MA001's approval first (`correction-request`, `correction-decide`):
     - A team lead asks, from Lab work, to reopen a completed test that is not part of the correction. Approving it reopens the test and adds it to the correction.
-    - Anyone with laboratory access asks, from the job overview, to add other work. Each approval allows one addition (additional-work request, Validation, or a laboratory scope release).
+    - Anyone with laboratory access asks, from the job overview, to add other work. Each approval allows one addition: one additional-work request, one Validation, the steps of a Validation requested before the correction, or one laboratory scope release (which may hold several tests). The panel shows what was added next to what was asked.
     - Declining needs a reason. A request that is still waiting blocks closing.
   - The job badge shows *Correction open · COR-n*.
   - It is closed, with what was corrected, once every test is QC approved again, the revised final report is approved **and recorded as issued to the client**, and the job's files are confirmed on OneDrive. The issue is recorded while the correction is open. No confirmation of receipt is needed.

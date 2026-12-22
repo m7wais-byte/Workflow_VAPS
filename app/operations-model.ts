@@ -49,7 +49,7 @@ export type ReviewComment = { target:string; label:string; text:string };
 /** One submission of sampling data and its review. Data approval is separate from sampling-report approval. */
 export type DataReview = { version:number; status:'Submitted'|'Returned'|'Approved'|'Reopened'; submittedBy:string; submittedAt:string; snapshot:string; note:string; reviewedBy?:string; reviewedAt?:string; general?:string; comments:ReviewComment[]; reopenedBy?:string; reopenedAt?:string; reason?:string };
 /** Asked for while a correction is open: reopening one more completed test, or adding other work. Only the Administrator decides it (owner decision, 21 Dec). */
-export type CorrectionRequest = { id:string; kind:'reopen'|'work'; /** The test to reopen. */activityId?:string; what:string; reason:string; by:string; at:string; status:'Pending'|'Approved'|'Declined'; decidedBy?:string; decidedAt?:string; comments?:string; /** Approved work is added once; this is when. */usedAt?:string };
+export type CorrectionRequest = { id:string; kind:'reopen'|'work'; /** The test to reopen. */activityId?:string; what:string; reason:string; by:string; at:string; status:'Pending'|'Approved'|'Declined'; decidedBy?:string; decidedAt?:string; comments?:string; /** Approved work is added once; this is when, and what was added. */usedAt?:string; added?:string };
 /** A structured Correction/Revision on a completed job or after the final report is issued, opened by the Correction Approval holder or the Administrator (owner decisions, 6 and 21 Dec). */
 export type Correction = { id:string; reason:string; changes:string; /** Completed tests reopened for this correction; may be empty (a report-only correction). */testIds:string[]; openedBy:string; openedAt:string; requests?:CorrectionRequest[]; status:'Open'|'Closed'; closedBy?:string; closedAt?:string; outcome?:string };
 export type Operations = { version:1; corrections?:Correction[]; labScopes?:LabScopeVersion[]; samplingData?:DataReview[]; revision:number; originalRequest:string[]; scope:ScopeRecord[]; activities:ActivityRecord[]; conditions:{pressure:string;pressureUnit:string;temperature:string;temperatureUnit:string;notes:string}; scopeConfirmedAt?:string; dispatchedAt?:string; dispatchedBy?:string; samplingReports:ReportVersion[]; finalReports:ReportVersion[]; /** Legacy only: sample handover is no longer a workflow step; saved records are kept but never read. */handover?:{sampleIds:string[];/** Container identifier per sample (bottle serial or glass-container ID). */bottles:Record<string,string>;containerTypes?:Record<string,ContainerType>;sentBy:string;sentAt:string;receivedBy?:string;receivedAt?:string;notes:string}; additions:{id:string;title:string;reason:string;by:string;at:string;confirmedAt?:string;destination?:Destination;/** Approved for an open correction, so its scope can be confirmed. */correctionRequest?:string}[]; history:{at:string;by:string;action:string;reason:string}[];
@@ -401,9 +401,13 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
  const snapshot=(kind:'sampling'|'final')=>JSON.stringify(kind==='sampling'?{samples:job.samples,events:job.events,source:job.samplingSource,jobNumber:job.jobNumber,clientName:job.clientName,well:job.well,fieldArea:job.fieldArea}:{scope:o.scope,conditions:o.conditions,activities:o.activities,samples:job.samples,handOver:o.handover});
  // While a correction is open, new laboratory work needs the Administrator's approval first; each approval covers one addition.
  const addsWork=command.type==='request-addition'||command.type==='add-validation'||(command.type==='lab-scope'&&command.action==='release')||(command.type==='scope'&&!o.additions.find(a=>a.id===command.additionId)?.correctionRequest);
- const correcting=addsWork&&actor.id!==administratorId?openCorrection(next):undefined;
+ // Planning steps for a Validation asked for before the correction adds tests to it; one approved during it is already covered.
+ const planned=command.type==='validation-plan'?o.scope.find(r=>r.id===command.scopeId):undefined;
+ const plansMore=!!planned&&command.type==='validation-plan'&&planned.at<(openCorrection(next)?.openedAt||'')&&command.steps.some(x=>!o.activities.some(a=>a.scopeId===planned.id&&a.title===x.title));
+ const correcting=(addsWork||plansMore)&&actor.id!==administratorId?openCorrection(next):undefined;
  const grant=correcting?.requests?.find(q=>q.kind==='work'&&q.status==='Approved'&&!q.usedAt);
  if(correcting&&!grant)throw Error(correcting.id+' is open on this job. Ask the Administrator (MA001) to approve the added work first (job overview → Correction/Revision).');
+ if(correcting&&command.type==='request-addition'&&(command.requests?.length||1)>1)throw Error('One approval covers one additional-work request. Send one, and ask the Administrator (MA001) to approve the others.');
  if(grant)grant.usedAt=now;
  switch(command.type){
  case 'dispatch':{
@@ -916,6 +920,8 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   break;
  }
  }
+ // The record shows what an approval was used for, next to what was asked.
+ if(grant){const had=new Set(operationsFor(job).activities.map(a=>a.id)),tests=o.activities.filter(a=>!had.has(a.id)).map(a=>a.title+' · Sample '+a.sampleId);grant.added=(tests.length?tests:o.additions.slice(operationsFor(job).additions.length).map(a=>a.title)).join(', ')||'Laboratory scope change without a new test';}
  // A scope or workbook change invalidates a pending final review, never overwrites an approved version.
  if(['scope','request-addition','add-validation','workbook-return','test-reopen','correction-open'].includes(command.type)||(command.type==='correction-decide'&&!!reportNote)||(command.type==='lab-scope'&&command.action==='release')){
   const r=latest(o.finalReports);if(r?.status==='Awaiting Approval'){r.status='Changes Requested';r.comments=reportNote||'Scope or workbook state changed. Review a new revision.';}

@@ -287,8 +287,30 @@ test('while a correction is open, no command adds laboratory work without MA001;
  assert.throws(()=>step(j,add,'SHEREIQI'),blocked,'a request is not an approval');
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Done'},'WILFRED'),/must decide 1 request\(s\) first: Viscosity on one sample/);
  j=step(j,{type:'correction-decide',requestId:'COR-1-R1',decision:'approve',comments:''},'MA001');
+ const two={type:'request-addition',title:'',reason:'',requests:['Viscosity','Density'].map(title=>({title,reason:'Needed',destination:'PVT'}))};
+ assert.throws(()=>step(j,two,'SHEREIQI'),/One approval covers one additional-work request/);
  j=step(j,add,'SHEREIQI');
+ assert.equal(operationsFor(j).corrections[0].requests[0].added,'Viscosity','the record shows what the approval was used for');
  assert.throws(()=>step(j,{...add,title:'Another'},'SHEREIQI'),blocked,'one approval, one addition');
  const added=operationsFor(j).additions.at(-1);
  assert.doesNotThrow(()=>step(j,confirm(added.id,'Viscosity'),'SALIM'),'the approved addition is confirmed as usual');
+});
+
+test('Validation steps while a correction is open: a request made before it needs approval, one approved during it does not',()=>{
+ let j=step(finished(),{type:'report-issue'},'SALIM');const s=j.samples[0].id;
+ const ask={type:'add-validation',sampleIds:[s],steps:[],reason:'Client asked for Validation'};
+ const open={type:'correction-open',reason:'Client query on the report.',changes:'Revise the report.',testIds:[]};
+ const plan=id=>({type:'validation-plan',scopeId:id,steps:[{title:'Opening Pressure'}],reason:''});
+ const at=(job,c,id,t)=>applyOperation(job,c,{id,employees,policy,roles:{...defaultResponsibilities,qcReviewer:'AHAD'}},t);
+ const requestOf=job=>operationsFor(job).scope.find(r=>r.validationRequest).id;
+ // Requested before the correction.
+ let before=at(j,ask,'SALIM','2026-10-28T08:00:00Z');before=at(before,open,'WILFRED','2026-10-28T09:00:00Z');
+ assert.throws(()=>at(before,plan(requestOf(before)),'SHEREIQI','2026-10-28T10:00:00Z'),/Ask the Administrator \(MA001\) to approve the added work first/);
+ // Requested during it, with an approval: the lead plans the steps as usual.
+ let during=at(j,open,'WILFRED','2026-10-28T09:00:00Z');
+ during=at(during,{type:'correction-request',kind:'work',what:'Validation',reason:'Needed to answer the client.'},'SALIM','2026-10-28T09:10:00Z');
+ during=at(during,{type:'correction-decide',requestId:'COR-1-R1',decision:'approve',comments:''},'MA001','2026-10-28T09:20:00Z');
+ during=at(during,ask,'SALIM','2026-10-28T09:30:00Z');
+ during=at(during,plan(requestOf(during)),'SHEREIQI','2026-10-28T10:00:00Z');
+ assert.ok(operationsFor(during).activities.some(a=>a.title==='Opening Pressure'));
 });
