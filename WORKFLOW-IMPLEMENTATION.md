@@ -438,4 +438,24 @@ The Sites edition signs each employee in with an individual username and passwor
   - Third-party results open for that test's owner (its internal coordinator), its team lead, the QC reviewer, the final report preparer and approver, and MA001 (owner decision, 21 Dec). Other participation in the job is not enough.
   - The copy in OneDrive follows OneDrive's own sharing, not this rule. Its folder permissions are checked separately.
   - A workbook file uploaded before this change opens for MA001 only.
+- **Reopen by the team lead** (before the final report is issued).
+  - From Lab work, the stream's team lead reopens a test they approved (Awaiting QC or Completed), with a reason.
+  - The version's approvals are cancelled and kept as the record (reopened by, when, why). The test goes back to its engineer, who corrects the workbook and marks it done again; team-lead and QC review follow as usual.
+  - A final report awaiting approval returns for correction; an approved one gets a new revision.
+  - Once any final report version has been issued, the lead is refused; the Correction Approval holder or MA001 opens a Correction/Revision.
+- **Correction/Revision** on a completed job or after the final report is issued. Shown on the job overview.
+  - *Correction Approval* is a duty in Settings → Authorization → Responsibilities, first held by WILFRED (owner decision, 21 Dec). Its holder and MA001 open and close corrections. The duty opens completed and issued jobs to its holder, also to a Normal User.
+  - The person opening it records the reason and the changes required, and chooses the completed tests to reopen. None is a report-only correction.
+  - Reopened tests go back to their engineers as above. The final report gets a new revision, noted with the correction number (COR-1, COR-2…), and the issued version stays in the record.
+  - One correction is open at a time. While it is open, adding work needs MA001's approval first (`correction-request`, `correction-decide`):
+    - A team lead asks, from Lab work, to reopen a completed test that is not part of the correction. Approving it reopens the test and adds it to the correction.
+    - Anyone with laboratory access asks, from the job overview, to add other work. Each approval allows one addition: one additional-work request, one Validation, the steps of a Validation requested before the correction, or one laboratory scope release (which may hold several tests). The panel shows what was added next to what was asked.
+    - Declining needs a reason. A request that is still waiting blocks closing.
+  - The job badge shows *Correction open · COR-n*.
+  - It is closed, with what was corrected, once every test is QC approved again, the revised final report is approved **and recorded as issued to the client**, and the job's files are confirmed on OneDrive. The issue is recorded while the correction is open. No confirmation of receipt is needed.
+  - My work shows the holder what the correction is waiting on (tests, the report revision, its issue), then *Close COR-n*. MA001 sees the same when MA001 opened it or nobody holds the duty, and always sees the requests to decide.
+  - Third-party tests reopen the same way: the internal coordinator records the corrected results from the provider and submits them for review.
+  - The job progress, the report step and the job badge call the revision a correction (*Reopened · correction*), not additional work. A report-only correction is not shown as a reviewer's return.
+  - "Already issued" for these rules also covers older jobs whose client approval or cylinder release was recorded before the issue step existed. A revision approved after that record still has to be issued to the client (Record report issued), as any new revision.
+  - A reopened third-party test is submitted for review again only after the corrected results are recorded.
 

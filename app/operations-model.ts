@@ -19,8 +19,8 @@ export type Stream = 'PVT' | 'Chemical';
 export const streamLead = (stream:Stream):Responsibility=>stream==='PVT'?'pvtTeamLead':'chemicalTeamLead';
 /** Workbook Submitted = awaiting team-lead review; Changes Requested = returned to the employee; QC Returned = back with the team lead; Completed = QC approved. */
 export type WorkState = 'Unassigned' | 'Scheduled' | 'In Progress' | 'Workbook Submitted' | 'Changes Requested' | 'Awaiting QC' | 'QC Returned' | 'Completed';
-export type FileVersion = { id:string; name:string; size:number; type:string; version:number; submittedBy:string; submittedAt:string; status:'Available'|'Changes Requested'; comments:string; /** Sheet, section or attachment reference named in a return. */target?:string; leadApprovedBy?:string; leadApprovedAt?:string; qcApprovedBy?:string; qcApprovedAt?:string; qcReturnedBy?:string; qcReturnedAt?:string; qcComments?:string };
-export type ActivityEvent = { at:string; by:string; action:'assigned'|'reassigned'|'started'|'update'|'submitted'|'lead-approved'|'lead-returned'|'qc-approved'|'qc-returned'|'dispatched'|'results-received'|'planned'; version?:number; target?:string; comments?:string; from?:string; to?:string; /** Approvals: the reviewer's confirmation, as ticked (workbooks are kept outside the system). */confirmed?:string };
+export type FileVersion = { id:string; name:string; size:number; type:string; version:number; submittedBy:string; submittedAt:string; status:'Available'|'Changes Requested'; comments:string; /** Sheet, section or attachment reference named in a return. */target?:string; leadApprovedBy?:string; leadApprovedAt?:string; qcApprovedBy?:string; qcApprovedAt?:string; qcReturnedBy?:string; qcReturnedAt?:string; qcComments?:string; /** Reopened after approval (team lead, or a MA001 Correction/Revision): the approvals above are cancelled and kept as the record. */reopenedBy?:string; reopenedAt?:string; reopenReason?:string };
+export type ActivityEvent = { at:string; by:string; action:'assigned'|'reassigned'|'started'|'update'|'submitted'|'lead-approved'|'lead-returned'|'qc-approved'|'qc-returned'|'dispatched'|'results-received'|'planned'|'reopened'|'correction'; version?:number; target?:string; comments?:string; from?:string; to?:string; /** Approvals: the reviewer's confirmation, as ticked (workbooks are kept outside the system). */confirmed?:string };
 export type ActivityRecord = { id:string; scopeId:string; /** Shared by the PVT and Chemistry items created for one test sent to both sections. */linkId?:string; sampleId:string; title:string; stream:Stream; owner:string; /** PVT equipment chosen by the PVT Team Lead (lab-equipment.ts id). Absent = not chosen. */equipment?:string; start:string; due:string; conditions:string; notes:string; status:WorkState; files:FileVersion[]; required:boolean; kind?:'validation'|'analysis'; /** Assignment, submission and review decisions, oldest first. */history?:ActivityEvent[]; /** The assigned employee's own progress notes; notes keep the team lead's instructions. */progressNotes?:string; /** A job-specific test entered in the scope (never added to the global catalogue). */custom?:boolean; /** Performed by a third-party laboratory; the owner is the internal coordinator. Absent = performed internally. */external?:ExternalWork };
 /** Third-party execution of one activity. Recording only: nothing is sent to the provider. */
 export type ExternalWork = { provider:string; notes:string; expectedReturn:string; sentOn?:string; sentAt?:string; sentBy?:string; dispatchNotes?:string; receivedOn?:string; receivedAt?:string; receivedBy?:string };
@@ -48,7 +48,11 @@ export type LabScopeVersion = { version:number; status:'Draft'|'Released'; /** 1
 export type ReviewComment = { target:string; label:string; text:string };
 /** One submission of sampling data and its review. Data approval is separate from sampling-report approval. */
 export type DataReview = { version:number; status:'Submitted'|'Returned'|'Approved'|'Reopened'; submittedBy:string; submittedAt:string; snapshot:string; note:string; reviewedBy?:string; reviewedAt?:string; general?:string; comments:ReviewComment[]; reopenedBy?:string; reopenedAt?:string; reason?:string };
-export type Operations = { version:1; labScopes?:LabScopeVersion[]; samplingData?:DataReview[]; revision:number; originalRequest:string[]; scope:ScopeRecord[]; activities:ActivityRecord[]; conditions:{pressure:string;pressureUnit:string;temperature:string;temperatureUnit:string;notes:string}; scopeConfirmedAt?:string; dispatchedAt?:string; dispatchedBy?:string; samplingReports:ReportVersion[]; finalReports:ReportVersion[]; /** Legacy only: sample handover is no longer a workflow step; saved records are kept but never read. */handover?:{sampleIds:string[];/** Container identifier per sample (bottle serial or glass-container ID). */bottles:Record<string,string>;containerTypes?:Record<string,ContainerType>;sentBy:string;sentAt:string;receivedBy?:string;receivedAt?:string;notes:string}; additions:{id:string;title:string;reason:string;by:string;at:string;confirmedAt?:string;destination?:Destination}[]; history:{at:string;by:string;action:string;reason:string}[];
+/** Asked for while a correction is open: reopening one more completed test, or adding other work. Only the Administrator decides it (owner decision, 21 Dec). */
+export type CorrectionRequest = { id:string; kind:'reopen'|'work'; /** The test to reopen. */activityId?:string; what:string; reason:string; by:string; at:string; status:'Pending'|'Approved'|'Declined'; decidedBy?:string; decidedAt?:string; comments?:string; /** Approved work is added once; this is when, and what was added. */usedAt?:string; added?:string };
+/** A structured Correction/Revision on a completed job or after the final report is issued, opened by the Correction Approval holder or the Administrator (owner decisions, 6 and 21 Dec). */
+export type Correction = { id:string; reason:string; changes:string; /** Completed tests reopened for this correction; may be empty (a report-only correction). */testIds:string[]; openedBy:string; openedAt:string; requests?:CorrectionRequest[]; status:'Open'|'Closed'; closedBy?:string; closedAt?:string; outcome?:string };
+export type Operations = { version:1; corrections?:Correction[]; labScopes?:LabScopeVersion[]; samplingData?:DataReview[]; revision:number; originalRequest:string[]; scope:ScopeRecord[]; activities:ActivityRecord[]; conditions:{pressure:string;pressureUnit:string;temperature:string;temperatureUnit:string;notes:string}; scopeConfirmedAt?:string; dispatchedAt?:string; dispatchedBy?:string; samplingReports:ReportVersion[]; finalReports:ReportVersion[]; /** Legacy only: sample handover is no longer a workflow step; saved records are kept but never read. */handover?:{sampleIds:string[];/** Container identifier per sample (bottle serial or glass-container ID). */bottles:Record<string,string>;containerTypes?:Record<string,ContainerType>;sentBy:string;sentAt:string;receivedBy?:string;receivedAt?:string;notes:string}; additions:{id:string;title:string;reason:string;by:string;at:string;confirmedAt?:string;destination?:Destination;/** Approved for an open correction, so its scope can be confirmed. */correctionRequest?:string}[]; history:{at:string;by:string;action:string;reason:string}[];
  /** When the accountable sampling employee pressed Start job. */samplingStart?:{by:string;at:string};
  /** When the coordinator released this job's cylinders back to the sampling team for cleaning and checks. *//** The client approved the final report and told us to dispose of the samples (recorded by the coordinator). */clientDisposal?:{by:string;at:string;note?:string}; cylindersReleased?:{by:string;at:string;/** Sampling employee assigned to release and redress the cylinders; older releases went to the job's sampling crew. */assignee?:string};
  /** Backup sampling employees who may also work on the sampling (set in Job access). Others in the sampling team only view the job. */samplingEditors?:string[];
@@ -95,8 +99,16 @@ export const canManageJobAccess=(_job:JobRecord,actor:Actor)=>hasAccess(actor,'j
 export const jobFinished=(job:JobRecord)=>operationComplete(job)||(!job.operations?.dispatchedAt&&job.status==='Completed');
 /** The approved final report version, once it is recorded as issued (delivered) to the client. Approval alone is internal. */
 export const finalIssued=(job:JobRecord)=>{const r=latest(operationsFor(job).finalReports);return r?.status==='Approved'&&r.issuedAt?r:undefined;};
-/** Approved internally, not yet issued to the client. Jobs whose client approval was already recorded count as issued. */
-export const issuePending=(job:JobRecord)=>{const o=operationsFor(job);return !!job.operations?.dispatchedAt&&operationComplete(job)&&!finalIssued(job)&&!o.clientDisposal&&!o.cylindersReleased;};
+/**
+ * Jobs whose client approval or cylinder release was recorded before the issue step existed count as issued on the
+ * report's approval day. That applies to the revision approved before the record; a revision approved after it (a
+ * Correction/Revision, or additional work) still has to be issued.
+ */
+export const issuedByRecord=(job:JobRecord,r:ReportVersion|undefined=latest(operationsFor(job).finalReports))=>{const o=operationsFor(job);const recorded=[o.clientDisposal?.at,o.cylindersReleased?.at].filter((at):at is string=>!!at);return recorded.length>0&&(!r?.approvedAt||recorded.some(at=>at>=r.approvedAt!));};
+/** Approved internally, not yet issued to the client. */
+export const issuePending=(job:JobRecord)=>(!!job.operations?.dispatchedAt||!!openCorrection(job))&&operationComplete(job)&&!finalIssued(job)&&!issuedByRecord(job);
+/** The client has received a final report: one was recorded as issued, or (older jobs) the client's approval or the cylinder release was recorded. */
+export const reportReleased=(job:JobRecord)=>{const o=operationsFor(job);return o.finalReports.some(r=>!!r.issuedAt)||!!o.clientDisposal||!!o.cylindersReleased;};
 /** Calendar day (yyyy-mm-dd) in Oman for an ISO time. */
 export const omanDay=(iso:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Muscat'}).format(new Date(iso));
 /** Cylinder serials recorded on the job's samples (glass bottles and IATA cans excluded). */
@@ -157,6 +169,23 @@ export function samplingApproved(job:JobRecord):boolean { const reports=operatio
 export function legacyDispatch(job:JobRecord):boolean { const o=operationsFor(job);return !o.dispatchedAt&&!o.samplingReports.length&&samplingApproved(job); }
 export function allWorkDone(job:JobRecord):boolean {const o=operationsFor(job);return !!o.scopeConfirmedAt && !phase2Undecided(job).length && !unplannedValidation(job).length && o.activities.filter(a=>a.required).every(a=>a.status==='Completed'&&a.files.some(f=>f.status==='Available')) && !o.additions.some(a=>!a.confirmedAt);}
 export function finalReady(job:JobRecord):boolean {return allWorkDone(job)&&samplingApproved(job);}
+/** The final report revision now open is for a correction (a reopened test or a Correction/Revision), not for additional work. */
+export function revisionForCorrection(job:JobRecord):boolean{const o=operationsFor(job),since=o.finalReports.filter(r=>r.status==='Approved'&&r.approvedAt).at(-1)?.approvedAt;if(!since)return false;return (o.corrections||[]).some(c=>c.openedAt>since)||o.activities.some(a=>(a.history||[]).some(h=>(h.action==='reopened'||h.action==='correction')&&h.at>since));}
+/** The Correction/Revision still open on this job, if any. */
+export const openCorrection=(job:JobRecord)=>(operationsFor(job).corrections||[]).find(c=>c.status==='Open');
+/** Opens and closes corrections: the Correction Approval holder, and always the Administrator. */
+export const managesCorrections=(actor:Actor)=>actor.id===administratorId||(holder(actor,'correctionApproval')===actor.id&&hasAccess(actor,'analysis'));
+/** The team lead may reopen this test now: any approved test before a correction is open, then only tests already part of it or not completed yet. */
+export const needsCorrectionRequest=(job:JobRecord,a:Pick<ActivityRecord,'id'|'status'>)=>{const c=openCorrection(job);return !!c&&a.status==='Completed'&&!c.testIds.includes(a.id);};
+/** What still has to happen before the open correction can be closed; '' when nothing. */
+export function correctionBlocker(job:JobRecord,c:Correction):string{
+ const o=operationsFor(job),r=latest(o.finalReports),pending=(c.requests||[]).filter(x=>x.status==='Pending'),waiting=o.activities.filter(a=>a.required&&a.status!=='Completed');
+ if(pending.length)return 'The Administrator (MA001) must decide '+pending.length+' request(s) first: '+pending.map(x=>x.what).join(', ')+'.';
+ if(waiting.length)return 'Every test on the job must be QC approved again first: '+waiting.map(a=>a.title+' · Sample '+a.sampleId).join(', ')+'.';
+ if(!operationComplete(job))return 'The revised final report must be approved before '+c.id+' is closed'+(r?' (version '+r.version+' is '+r.status+').':'.');
+ if(!r?.issuedAt)return 'Record that final report version '+r?.version+' was issued to the client before '+c.id+' is closed.';
+ return '';
+}
 export function operationComplete(job:JobRecord):boolean {return finalReady(job)&&latest(operationsFor(job).finalReports)?.status==='Approved';}
 /** A job that had an approved final report and now has further work open (e.g. Validation added later). Earlier versions stay unchanged. */
 export function additionalWorkPending(job:JobRecord):boolean {return operationsFor(job).finalReports.some(r=>r.status==='Approved'&&!!r.approvedAt)&&!operationComplete(job);}
@@ -347,6 +376,14 @@ export type Command =
  /** The engineer marks the test done: the workbook was updated where the team keeps it (workbooks are kept outside VAPS Central). `file` is refused; it remains in the type for older clients. */
  | {type:'workbook';id:string;notes?:string;file?:Omit<FileVersion,'version'|'submittedBy'|'submittedAt'|'status'|'comments'>}
  | {type:'workbook-return';id:string;comments:string}
+ /** The team lead reopens a test they approved (Awaiting QC or Completed), with a reason, while no final report has been issued. */
+ | {type:'test-reopen';id:string;reason:string}
+ /** The Correction Approval holder or MA001 opens a Correction/Revision on a completed job or after issue: reason, the changes required, and the completed tests to reopen. */
+ | {type:'correction-open';reason:string;changes:string;testIds:string[]}
+ | {type:'correction-close';id:string;outcome:string}
+ /** While a correction is open: ask the Administrator to reopen one more completed test, or to allow other work. */
+ | {type:'correction-request';kind:'reopen'|'work';activityId?:string;what?:string;reason:string}
+ | {type:'correction-decide';requestId:string;decision:'approve'|'decline';comments:string}
  /** Approving needs `reviewed: true`, the reviewer's tick on "I confirm that I reviewed the workbook." (or the returned results). */
  | {type:'lead-review';id:string;decision:'approve'|'return';target:string;comments:string;reviewed?:boolean}
  | {type:'qc-review';id:string;decision:'approve'|'return';target:string;comments:string;reviewed?:boolean}
@@ -357,9 +394,21 @@ export type Command =
 export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new Date().toISOString()):JobRecord {
  requireAccess(actor,'jobDetails');
  if(job.trash)throw Error('This job is in Trash. Restore it before making changes.');
- const o:Operations=structuredClone(operationsFor(job));const next={...job,operations:o};let reason='';
+ const o:Operations=structuredClone(operationsFor(job));const next={...job,operations:o};let reason='',reportNote='';
+ // A test reopened after approval: the approvals stay on the version as the record; the employee corrects it and marks it done again.
+ const reopenTest=(a:ActivityRecord,why:string,action:'reopened'|'correction')=>{const f=a.files.at(-1);if(f)a.files[a.files.length-1]={...f,status:'Changes Requested',reopenedBy:actor.id,reopenedAt:now,reopenReason:why};a.status='Changes Requested';(a.history||(a.history=[])).push({at:now,by:actor.id,action,version:f?.version,comments:why});};
  const currentActivity=()=>{const a=o.activities.find(a=>'id'in command&&a.id===command.id);if(!a)throw Error('Activity no longer exists.');return a;};
  const snapshot=(kind:'sampling'|'final')=>JSON.stringify(kind==='sampling'?{samples:job.samples,events:job.events,source:job.samplingSource,jobNumber:job.jobNumber,clientName:job.clientName,well:job.well,fieldArea:job.fieldArea}:{scope:o.scope,conditions:o.conditions,activities:o.activities,samples:job.samples,handOver:o.handover});
+ // While a correction is open, new laboratory work needs the Administrator's approval first; each approval covers one addition.
+ const addsWork=command.type==='request-addition'||command.type==='add-validation'||(command.type==='lab-scope'&&command.action==='release')||(command.type==='scope'&&!o.additions.find(a=>a.id===command.additionId)?.correctionRequest);
+ // Planning steps for a Validation asked for before the correction adds tests to it; one approved during it is already covered.
+ const planned=command.type==='validation-plan'?o.scope.find(r=>r.id===command.scopeId):undefined;
+ const plansMore=!!planned&&command.type==='validation-plan'&&planned.at<(openCorrection(next)?.openedAt||'')&&command.steps.some(x=>!o.activities.some(a=>a.scopeId===planned.id&&a.title===x.title));
+ const correcting=(addsWork||plansMore)&&actor.id!==administratorId?openCorrection(next):undefined;
+ const grant=correcting?.requests?.find(q=>q.kind==='work'&&q.status==='Approved'&&!q.usedAt);
+ if(correcting&&!grant)throw Error(correcting.id+' is open on this job. Ask the Administrator (MA001) to approve the added work first (job overview → Correction/Revision).');
+ if(correcting&&command.type==='request-addition'&&(command.requests?.length||1)>1)throw Error('One approval covers one additional-work request. Send one, and ask the Administrator (MA001) to approve the others.');
+ if(grant)grant.usedAt=now;
  switch(command.type){
  case 'dispatch':{
   requireAccess(actor,'createJob');
@@ -667,6 +716,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
    history.push({at:now,by:actor.id,action:'results-received',version:a.files.length,comments:['Received from '+ext.provider+' on '+command.receivedOn,command.notes.trim()].filter(Boolean).join(' · ')});reason='Results received from '+ext.provider;
   } else {
    if(!ext.receivedAt||!a.files.length)throw Error('Record the returned results before submitting them for review.');
+   if(a.files.at(-1)!.status!=='Available')throw Error('Record the corrected results first.');
    if(a.status!=='In Progress')throw Error(['Workbook Submitted','Awaiting QC','QC Returned'].includes(a.status)?'These results are already under internal review.':'Record the corrected results first.');
    a.status='Workbook Submitted';if(command.notes.trim())a.progressNotes=command.notes.trim();
    history.push({at:now,by:actor.id,action:'submitted',version:a.files.length,comments:command.notes.trim()||undefined});reason='External results submitted for review';
@@ -683,7 +733,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
    if(command.requests&&!request.destination)throw Error('Select a responsible team for each request.');
   }
   reason=requests.map(request=>request.reason.trim()).join('; ');
-  for(const request of requests)o.additions.push({id:now+':'+o.additions.length,title:request.title.trim(),reason:request.reason.trim(),destination:request.destination,by:actor.id,at:now});
+  for(const request of requests)o.additions.push({id:now+':'+o.additions.length,title:request.title.trim(),reason:request.reason.trim(),destination:request.destination,by:actor.id,at:now,...(openCorrection(next)?{correctionRequest:grant?.id||actor.id}:{})});
   break;
  }
  case 'schedule':{
@@ -730,6 +780,63 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   const a=currentActivity();requireAccess(actor,'analysis');if(![holder(actor,streamLead(a.stream)),holder(actor,'reporting')].filter(Boolean).includes(actor.id))throw Error('Only the team lead or report preparer may request a correction.');
   requireText(command.comments,'Correction request');if(!a.files.length)throw Error('No workbook has been submitted.');if(a.status==='Completed')throw Error('QC-approved work is retained; request additional work instead.');a.files[a.files.length-1]={...a.files[a.files.length-1],status:'Changes Requested',comments:command.comments};a.status='Changes Requested';reason=command.comments;
   (a.history||(a.history=[])).push({at:now,by:actor.id,action:'lead-returned',version:a.files.length,comments:command.comments});break;
+ }
+ case 'test-reopen':{
+  const a=currentActivity();requireRole(actor,'analysis',streamLead(a.stream));
+  if(reportReleased(job)&&!openCorrection(next))throw Error('The final report has been issued to the client. Ask the Correction Approval holder or the Administrator (MA001) to open a Correction/Revision.');
+  if(needsCorrectionRequest(job,a))throw Error(openCorrection(job)!.id+' is open and this test is not part of it. Ask the Administrator (MA001) to approve reopening it.');
+  if(!['Awaiting QC','Completed'].includes(a.status))throw Error(['Workbook Submitted','QC Returned'].includes(a.status)?'This test is waiting for your review: return it from the review instead.':'Only a test you have approved can be reopened.');
+  if(command.reason.trim().length<10)throw Error('Give the reason for reopening (at least a sentence).');
+  reopenTest(a,command.reason.trim(),'reopened');
+  reason='Reopened by the team lead · '+a.title+' · Sample '+a.sampleId+' · '+command.reason.trim();break;
+ }
+ case 'correction-open':{
+  if(!managesCorrections(actor))throw Error('Only the Correction Approval holder or the Administrator (MA001) opens a Correction/Revision.');
+  if(openCorrection(job))throw Error(openCorrection(job)!.id+' is still open on this job. Close it before opening another.');
+  if(!operationComplete(job)&&!reportReleased(job))throw Error('A Correction/Revision is opened on a completed job or after the final report is issued. Before that, the team lead reopens the test.');
+  requireText(command.reason,'Reason');requireText(command.changes,'Changes required');
+  const ids=[...new Set(command.testIds)],tests=ids.map(id=>{const a=o.activities.find(x=>x.id===id);if(!a)throw Error('Activity no longer exists.');if(a.status!=='Completed')throw Error(a.title+' · Sample '+a.sampleId+' is not completed, so it cannot be reopened for this correction.');return a;});
+  const list=o.corrections||(o.corrections=[]);
+  const c:Correction={id:'COR-'+(list.length+1),reason:command.reason.trim(),changes:command.changes.trim(),testIds:ids,openedBy:actor.id,openedAt:now,status:'Open'};
+  list.push(c);for(const a of tests)reopenTest(a,c.id+': '+c.reason,'correction');
+  reportNote=c.id+' (Correction/Revision): '+c.changes;
+  reason=c.id+' opened · '+c.reason+' · Changes: '+c.changes+(tests.length?' · Tests reopened: '+tests.map(a=>a.title+' · Sample '+a.sampleId).join(', '):' · No test reopened');break;
+ }
+ case 'correction-close':{
+  if(!managesCorrections(actor))throw Error('Only the Correction Approval holder or the Administrator (MA001) closes a Correction/Revision.');
+  const c=(o.corrections||[]).find(x=>x.id===command.id);if(!c)throw Error('This Correction/Revision no longer exists.');if(c.status!=='Open')throw Error(c.id+' is already closed.');
+  requireText(command.outcome,'What was corrected');
+  const blocker=correctionBlocker(job,c);if(blocker)throw Error(blocker);
+  Object.assign(c,{status:'Closed',closedBy:actor.id,closedAt:now,outcome:command.outcome.trim()});
+  reason=c.id+' closed · '+c.outcome;break;
+ }
+ case 'correction-request':{
+  const c=openCorrection(next);if(!c)throw Error('No Correction/Revision is open on this job.');
+  if(command.reason.trim().length<10)throw Error('Give the reason for the request (at least a sentence).');
+  let what=command.what?.trim()||'',activityId:string|undefined;
+  if(command.kind==='reopen'){
+   const a=o.activities.find(x=>x.id===command.activityId);if(!a)throw Error('Activity no longer exists.');
+   if(!managesCorrections(actor))requireRole(actor,'analysis',streamLead(a.stream));
+   if(!needsCorrectionRequest(job,a))throw Error(a.status==='Completed'?'This test is already part of '+c.id+': its team lead can reopen it.':'Only a completed test can be reopened.');
+   activityId=a.id;what='Reopen '+a.title+' · Sample '+a.sampleId;
+  }else if(command.kind==='work'){requireAccess(actor,'analysis');requireText(what,'Work to add');}
+  else throw Error('Choose what the request is for.');
+  const list=c.requests||(c.requests=[]);
+  if(list.some(x=>x.status==='Pending'&&(activityId?x.activityId===activityId:x.kind==='work'&&x.what===what)))throw Error('This is already waiting for the Administrator (MA001).');
+  list.push({id:c.id+'-R'+(list.length+1),kind:command.kind,...(activityId?{activityId}:{}),what,reason:command.reason.trim(),by:actor.id,at:now,status:'Pending'});
+  reason=c.id+' · approval requested · '+what+' · '+command.reason.trim();break;
+ }
+ case 'correction-decide':{
+  if(actor.id!==administratorId)throw Error('Only the Administrator (MA001) approves adding work to an open Correction/Revision.');
+  const c=openCorrection(next),q=c?.requests?.find(x=>x.id===command.requestId);if(!c||!q)throw Error('This request no longer exists.');if(q.status!=='Pending')throw Error('This request is already decided.');
+  if(command.decision!=='approve'&&command.decision!=='decline')throw Error('Approve or decline the request.');
+  if(command.decision==='decline')requireText(command.comments,'Reason for declining');
+  Object.assign(q,{status:command.decision==='approve'?'Approved':'Declined',decidedBy:actor.id,decidedAt:now,...(command.comments.trim()?{comments:command.comments.trim()}:{})});
+  if(command.decision==='approve'&&q.kind==='reopen'){
+   const a=o.activities.find(x=>x.id===q.activityId);if(a?.status!=='Completed')throw Error('This test is no longer completed, so it cannot be reopened. Decline the request.');
+   reopenTest(a,c.id+': '+q.reason,'correction');c.testIds.push(a.id);q.usedAt=now;reportNote=c.id+' (Correction/Revision): '+q.what+' · '+q.reason;
+  }
+  reason=c.id+' · '+(command.decision==='approve'?'approved':'declined')+' · '+q.what+(q.comments?' · '+q.comments:'');break;
  }
  case 'lead-review':case 'qc-review':{
   const a=currentActivity();const f=a.files.at(-1);
@@ -813,10 +920,14 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   break;
  }
  }
+ // The record shows what an approval was used for, next to what was asked.
+ if(grant){const had=new Set(operationsFor(job).activities.map(a=>a.id)),tests=o.activities.filter(a=>!had.has(a.id)).map(a=>a.title+' · Sample '+a.sampleId);grant.added=(tests.length?tests:o.additions.slice(operationsFor(job).additions.length).map(a=>a.title)).join(', ')||'Laboratory scope change without a new test';}
  // A scope or workbook change invalidates a pending final review, never overwrites an approved version.
- if(['scope','request-addition','add-validation','workbook-return'].includes(command.type)||(command.type==='lab-scope'&&command.action==='release')){
-  const r=latest(o.finalReports);if(r?.status==='Awaiting Approval'){r.status='Changes Requested';r.comments='Scope or workbook state changed. Review a new revision.';}
-  if(r?.status==='Approved')o.finalReports.push({...r,version:o.finalReports.length+1,status:'Changes Requested',file:undefined,approvedAt:undefined,approvedBy:undefined,issuedAt:undefined,issuedBy:undefined,issueNote:undefined,comments:'Additional work or workbook correction requires a new report revision.'});
+ if(['scope','request-addition','add-validation','workbook-return','test-reopen','correction-open'].includes(command.type)||(command.type==='correction-decide'&&!!reportNote)||(command.type==='lab-scope'&&command.action==='release')){
+  const r=latest(o.finalReports);if(r?.status==='Awaiting Approval'){r.status='Changes Requested';r.comments=reportNote||'Scope or workbook state changed. Review a new revision.';}
+  if(r?.status==='Approved')o.finalReports.push({...r,version:o.finalReports.length+1,status:'Changes Requested',file:undefined,approvedAt:undefined,approvedBy:undefined,issuedAt:undefined,issuedBy:undefined,issueNote:undefined,comments:reportNote||'Additional work or workbook correction requires a new report revision.'});
+  // A revision already being prepared carries the correction too, so the report preparer sees why.
+  else if(reportNote&&r&&(r.status==='Changes Requested'||r.status==='Draft'))r.comments=[r.comments,reportNote].filter(Boolean).join(' · ');
  }
  o.revision++;o.history.push({at:now,by:actor.id,action:command.type,reason});next.lastUpdatedById=actor.id;next.lastUpdatedAt=now;
  // Recording the client's approval or discharging cylinders happens after the job is finished and never changes its status.

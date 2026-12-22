@@ -5,7 +5,7 @@
  * Chemistry tests are not shown.
  */
 import type { JobRecord } from './page';
-import { operationsFor, labStatus, isTrashed, omanDay, type ActivityRecord } from './operations-model';
+import { issuedByRecord, operationsFor, labStatus, isTrashed, omanDay, type ActivityRecord } from './operations-model';
 import { addDays } from './local-date';
 import { daysBetween } from './schedule-estimate';
 import { normalizeFluid, type FluidType } from './scope-catalogue';
@@ -46,7 +46,7 @@ const groupRank = (g: string) => { const i = groupOrder.indexOf(g); return i < 0
 export function reportDate(job: JobRecord, closed: boolean): BoardReport | undefined {
   const o = operationsFor(job);
   const approved = o.finalReports.filter((r) => r.status === 'Approved' && r.approvedAt).at(-1);
-  const issued = approved?.issuedAt ? omanDay(approved.issuedAt) : (o.clientDisposal || o.cylindersReleased) ? approved?.approvedAt?.slice(0, 10) : undefined;
+  const issued = approved?.issuedAt ? omanDay(approved.issuedAt) : issuedByRecord(job, approved) ? approved?.approvedAt?.slice(0, 10) : undefined;
   if (closed && issued) return { date: issued, kind: 'issued' };
   const plan = o.progressPlan?.report;
   return plan?.finish ? { date: plan.finish, kind: 'planned' } : undefined;

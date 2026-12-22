@@ -14,7 +14,7 @@ import type { JobRecord } from './page';
 import type { Responsibilities } from './authorization';
 import { storedResponsibilities } from './authorization';
 import { jobFlow, activityStep, type FlowState, type FlowStep, type JobFlow } from './job-flow';
-import { operationsFor, isDraft, legacyDispatch, unplannedValidation, interimReport, phase2Undecided, latest, finalIssued, type ActivityRecord, type Stream, type WorkState } from './operations-model';
+import { issuedByRecord, revisionForCorrection, operationsFor, isDraft, legacyDispatch, unplannedValidation, interimReport, phase2Undecided, latest, finalIssued, type ActivityRecord, type Stream, type WorkState } from './operations-model';
 import { durationOf, dayConvention, type ScheduleEstimate } from './schedule-estimate';
 import { ukDate } from "./uk-format";
 
@@ -238,7 +238,7 @@ export function jobProgressView(job: JobRecord, opts: Options): ProgressView {
     const final = latest(o.finalReports), previous = o.finalReports.filter((r) => r.status === 'Approved' && r.approvedAt);
     const reopened = !flow.closed && previous.length > 0;
     // Jobs whose client approval was recorded before the issue step existed count as issued on their approval day.
-    const issuedAt = finalIssued(job)?.issuedAt || (o.clientDisposal || o.cylindersReleased ? previous.at(-1)?.approvedAt : undefined);
+    const issuedAt = finalIssued(job)?.issuedAt || (issuedByRecord(job, previous.at(-1)) ? previous.at(-1)?.approvedAt : undefined);
     const approved: ProgressStatus = approve?.state === 'completed' ? 'completed'
       : approve?.state === 'in-progress' || approve?.state === 'blocked' || check?.state === 'in-progress' ? 'under-review'
       : prepStep?.state === 'in-progress' || prepStep?.state === 'blocked' ? 'in-progress' : 'not-started';
@@ -246,8 +246,9 @@ export function jobProgressView(job: JobRecord, opts: Options): ProgressView {
     issuedOn = approved === 'completed' ? isoDay(issuedAt) : undefined;
     const rStatus: ProgressStatus = client && pendingIssue ? 'in-progress' : approved;
     const earlier = previous.at(-1);
+    const corrected = reopened && revisionForCorrection(job);
     const rRow = row({ key: 'report', label: reopened ? 'Revised final report' : 'Final report', group: 'report', status: rStatus,
-      detail: reopened ? `Earlier report ${earlier?.issuedAt ? 'issued ' + fmt(isoDay(earlier.issuedAt)!) : 'approved ' + fmt(isoDay(earlier!.approvedAt!)!)} · revision for additional work`
+      detail: reopened ? `Earlier report ${earlier?.issuedAt ? 'issued ' + fmt(isoDay(earlier.issuedAt)!) : 'approved ' + fmt(isoDay(earlier!.approvedAt!)!)} · revision for ${corrected ? 'a correction' : 'additional work'}`
         : client ? undefined : pendingIssue ? 'Approved internally · to be issued to the client' : issuedOn ? `Issued to the client ${fmt(issuedOn)}` : undefined,
       additional: reopened || undefined,
       actual: client ? (rStatus === 'completed' ? issuedOn : undefined) : isoDay(final?.approvedAt), attention: attentionOf([prepStep, check, approve]) });

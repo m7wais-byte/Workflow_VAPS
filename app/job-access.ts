@@ -6,11 +6,11 @@
  */
 import type { JobRecord } from './page';
 import { accessRole, administratorId } from './authorization';
-import { applyOperation, operationsFor, canSeeDraft, isDraft, hasAccess, actorRoles, samplingTeam, streamLead, type Actor, type Command } from './operations-model';
+import { applyOperation, operationsFor, canSeeDraft, isDraft, hasAccess, actorRoles, samplingTeam, streamLead, openCorrection, operationComplete, reportReleased, type Actor, type Command } from './operations-model';
 import { workItems } from './work-items';
 
 export type AccessReason = 'Administrator' | 'Company overview' | 'Job coordinator' | 'Sampling team' | 'Driver' | 'Laboratory assignment' | 'Workflow action'
-  | 'Sampling approval' | 'Scope selection' | 'PVT Supervisor' | 'PVT Team Lead' | 'Chemistry Team Lead' | 'Final report' | 'QC review' | 'Earlier workflow assignment' | 'Work item';
+  | 'Sampling approval' | 'Scope selection' | 'PVT Supervisor' | 'PVT Team Lead' | 'Chemistry Team Lead' | 'Final report' | 'QC review' | 'Correction approval' | 'Earlier workflow assignment' | 'Work item';
 
 /** Every legitimate reason this employee has to open the job; empty means no access. */
 export function jobAccessReasons(job: JobRecord, actor: Actor, workJobIds?: Set<string>): AccessReason[] {
@@ -35,6 +35,8 @@ export function jobAccessReasons(job: JobRecord, actor: Actor, workJobIds?: Set<
     if ((roles.reporting === me || roles.finalApproval === me) && lab) out.push('Final report');
     if (roles.qcReviewer === me && o.activities.some((a) => a.required)) out.push('QC review');
   }
+  // Opens a correction on completed or issued jobs, so the holder can open those jobs (Normal Users too).
+  if (!draft && roles.correctionApproval === me && (openCorrection(job) || operationComplete(job) || reportReleased(job))) out.push('Correction approval');
   // Jobs recorded before the current workflow keep the people they named.
   if (!job.operations && !draft) {
     const legacy = [job.responsibleId, job.jobResponsibleId, job.ownerId, job.report?.preparedBy, ...(job.stages || []).map((s) => s.assignedTo), ...Object.values(job.teamWork || {}).map((t) => t?.owner), ...Object.values(job.labPlan?.assignees || {})];
@@ -53,8 +55,8 @@ export function jobAccessReasons(job: JobRecord, actor: Actor, workJobIds?: Set<
   return [...new Set(out)];
 }
 
-/** Reasons that mean the job itself names this employee (Normal Users keep these). */
-const directReasons: AccessReason[] = ['Job coordinator', 'Sampling team', 'Driver', 'Laboratory assignment', 'Earlier workflow assignment'];
+/** Reasons Normal Users keep: the job itself names this employee, or they hold Correction Approval for a finished job. */
+const directReasons: AccessReason[] = ['Job coordinator', 'Sampling team', 'Driver', 'Laboratory assignment', 'Correction approval', 'Earlier workflow assignment'];
 
 export const canOpenJob = (job: JobRecord, actor: Actor, workJobIds?: Set<string>) => jobAccessReasons(job, actor, workJobIds).length > 0;
 

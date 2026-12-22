@@ -10,6 +10,7 @@ const roleNotes: Partial<Record<Responsibility, string>> = {
   chemicalTeamLead: 'Receives chemical work from the approved scope, assigns tests, reviews workbooks.',
   finalApproval: 'Approves and signs the final report.',
   clientApproval: 'After the final report is issued: records the client’s approval and sample disposal instruction, then assigns the cylinder release and redress.',
+  correctionApproval: 'Opens and closes a Correction/Revision on a completed or issued job. The Administrator (MA001) can always do both, and alone approves adding a test or other work while one is open.',
   qcReviewer: 'QC approval is separate from team-lead workbook approval and final approval. Team-lead-approved workbooks wait here until a reviewer is assigned.',
 };
 type Person = { id: string; name: string; role: string; departmentId: string; active: boolean };
@@ -26,7 +27,7 @@ function ResponsibilitySettings({ roles, employees, policy, onSave, error }: { r
     <div className="authorization-table-wrap"><table className="client-table"><thead><tr><th>Responsibility</th><th>Assigned employee</th><th>Status</th></tr></thead><tbody>
       {(Object.keys(responsibilityLabels) as Responsibility[]).filter(key => !retiredResponsibilities.includes(key)).map(key => {
         const id = draft[key], person = employees.find(e => e.id === id), permission = responsibilityPermission[key];
-        const status = !id ? (key === 'qcReviewer' ? 'QC reviewer not configured' : 'Not assigned · this step is blocked')
+        const status = !id ? (key === 'qcReviewer' ? 'QC reviewer not configured' : key === 'correctionApproval' ? 'Not assigned · only MA001 opens corrections' : 'Not assigned · this step is blocked')
           : invalid.includes(key) ? (person ? `Invalid: ${person.name} is inactive · this step is blocked` : `Invalid: employee record “${id}” no longer exists · this step is blocked`)
           : id !== administratorId && !policy[permission].includes(id) ? `Needs “${permissionLabels[permission]}” permission to act` : 'Ready';
         return <tr key={key}><th scope="row">{responsibilityLabels[key]}{roleNotes[key] && <small>{roleNotes[key]}</small>}</th>
