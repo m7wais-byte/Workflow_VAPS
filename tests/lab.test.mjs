@@ -188,7 +188,7 @@ test('workbooks are kept outside the system: no file is accepted; approving need
  assert.match(operationsFor(j).history.at(-1).reason,/^QC approved · .*“I confirm that I reviewed the workbook\.”/);
 });
 
-test('laboratory test files: workbook files from before for MA001 only; third-party results for participants, not for the company overview alone',async()=>{
+test('laboratory test files: workbook files from before for MA001 only; third-party results for the people on the test path only',async()=>{
  const {labFileAccess}=await bundle('app/job-access.ts');
  let j=released();const pvt=act(j,'1.01','PVT'),chem=act(j,'1.02','Chemical');
  const f=(id)=>({id,name:id+'.csv',size:1,type:'text/csv',version:1,submittedBy:'NASSER',submittedAt:'',status:'Available',comments:''});
@@ -198,6 +198,15 @@ test('laboratory test files: workbook files from before for MA001 only; third-pa
  assert.deepEqual(labFileAccess(j,actor('SHEREIQI'),'old'),{allowed:false,external:false},'the lead no longer opens workbook files');
  assert.equal(labFileAccess(j,actor('YAQEEN'),'ext').allowed,true,'the internal coordinator');
  assert.equal(labFileAccess(j,actor('BAHRI'),'ext').allowed,true,'the Chemistry lead reviews them');
+ const named={qcReviewer:'RANJITH',reporting:'NASSER',finalApproval:'WILFRED',pvtSupervisor:'HUMAID',scopeSelector:'SALIM',clientApproval:'SALIM'};
+ // Super Users here, so job access is not what decides: Normal Users open a job only while it waits for them.
+ const as=id=>labFileAccess(j,actor(id,{roles:{...roles,...named},superUsers:['BAHRI','SHEREIQI','RANJITH','NASSER','WILFRED','HUMAID','SALIM']}),'ext').allowed;
+ for(const id of ['YAQEEN','BAHRI','RANJITH','NASSER','WILFRED'])assert.equal(as(id),true,id+': coordinator, team lead, QC, report preparer, final approver');
+ // Owner decision, 21 Dec: taking part in the job in another way is not enough.
+ assert.equal(as('SHEREIQI'),false,'the other team\'s lead');
+ assert.equal(as('HUMAID'),false,'PVT Supervisor');
+ assert.equal(as('SALIM'),false,'job coordinator, scope and sampling approval, client approval');
+ assert.equal(as(j.assignedEngineerId),false,'the sampling lead');
  assert.equal(labFileAccess(j,actor('HUSSEINI',{policy:overview,superUsers:['HUSSEINI']}),'ext').allowed,false,'the company overview alone is not enough');
  assert.equal(labFileAccess(j,actor('SALIM'),'gs'),undefined,'not a laboratory test file');
 });

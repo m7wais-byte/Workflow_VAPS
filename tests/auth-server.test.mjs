@@ -292,7 +292,7 @@ test('sampling data: the assigned engineer edits sampling records; job details s
   assert.equal((await call('job', 'PUT', '/api/jobs/OM-X-26-001', { cookie: husseini, params: { id: 'OM-X-26-001' }, json: { job: backup, revision: saved.data.revision } })).status, 403, 'a backup without work access views only');
 });
 
-test('files: an upload stays with its uploader; laboratory test files follow the owner rules (workbooks out, results for participants)', async () => {
+test('files: an upload stays with its uploader; laboratory test files follow the owner rules (workbooks out, results for the people on the test path)', async () => {
   const nasser = await signIn('NASSER');
   const form = new FormData(); form.set('file', new File(['a,b\n1,2'], 'DL.csv', { type: 'text/csv' }));
   const up = await call('files', 'POST', '/api/files', { cookie: nasser, body: form });
@@ -318,7 +318,9 @@ test('files: an upload stays with its uploader; laboratory test files follow the
   assert.equal(lead.status, 200, 'the team lead reviews the results'); assert.equal(lead.headers.get('Cache-Control'), 'private, no-store');
   assert.equal((await get('WILFRED', results)).status, 200, 'QC reviews them too');
   assert.equal((await get('MA001', results)).status, 200);
-  assert.equal((await get('YAQEEN', results)).status, 200, 'a participant: Chemistry test on this job');
+  const other = await get('YAQEEN', results);
+  assert.equal(other.status, 403, 'another test on this job is not enough (owner decision, 21 Dec)'); assert.match(other.data.error, /Third-party results open only for/);
+  assert.equal((await get('SALIM', results)).status, 403, 'nor is coordinating the job');
   assert.equal((await get('HUSSEINI', results)).status, 403, 'not on this job');
 });
 

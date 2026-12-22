@@ -435,6 +435,7 @@ The Sites edition signs each employee in with an individual username and passwor
   - The team lead and QC tick "I confirm that I reviewed the workbook." (third-party tests: "…the returned results.") before approving. The server refuses an approval without the tick. The job history records the sentence with the reviewer's name and time.
   - *View workbook* and *Download workbook* are retired. Saved settings that still hold them load as before and drop them on the next save.
 - **Laboratory test files** (`labFileAccess`, app/job-access.ts, applied in the interface and by the server).
-  - Third-party results open for the job's participants (named on the job or linked to it by an assignment or a duty) and MA001. The company overview alone is not enough.
+  - Third-party results open for that test's owner (its internal coordinator), its team lead, the QC reviewer, the final report preparer and approver, and MA001 (owner decision, 21 Dec). Other participation in the job is not enough.
+  - The copy in OneDrive follows OneDrive's own sharing, not this rule. Its folder permissions are checked separately.
   - A workbook file uploaded before this change opens for MA001 only.
 
