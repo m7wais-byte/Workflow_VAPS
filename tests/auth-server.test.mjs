@@ -126,6 +126,29 @@ test('sessions expire after the absolute limit and after inactivity', async () =
   for (const cookie of [absolute, idle]) { const r = await call('workspace', 'GET', '/api/workspace', { cookie }); assert.deepEqual([r.status, r.data.reason], [401, 'expired']); assert.match(r.setCookie, /Max-Age=0/); }
 });
 
+test('session time left: looking never extends it, working or Stay signed in does, and the maximum length never moves', async () => {
+  const cookie = await signIn('NASSER'), hash = await hashOf(cookie);
+  const row = () => DB.prepare('SELECT last_seen_at, expires_at FROM sessions WHERE id_hash = ?').bind(hash).first();
+  const set = (seenMinutesAgo, endsInMinutes) => DB.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?').bind(new Date(Date.now() - seenMinutesAgo * 60_000).toISOString(), new Date(Date.now() + endsInMinutes * 60_000).toISOString(), hash).run();
+  const near = (actual, minutes) => assert.ok(Math.abs(actual - minutes * 60) <= 5, `${actual} s is not about ${minutes} min`);
+  // 60 minutes idle limit in this suite: 56 minutes without activity leaves 4.
+  await set(56, 120); const before = await row();
+  for (let i = 0; i < 2; i++) { const r = await call('session', 'GET', '/api/auth/session?check=1', { cookie }); assert.equal(r.status, 200); near(r.data.remainingSeconds, 4); assert.equal(r.data.endsBy, 'idle'); }
+  assert.deepEqual(await row(), before, 'the check is not activity');
+  const stay = await call('session', 'POST', '/api/auth/session', { cookie, json: {} });
+  near(stay.data.remainingSeconds, 60); assert.equal((await row()).expires_at, before.expires_at);
+  // Ordinary work in another tab extends it too.
+  await set(56, 120); await call('workspace', 'GET', '/api/workspace', { cookie });
+  near((await call('session', 'GET', '/api/auth/session?check=1', { cookie })).data.remainingSeconds, 60);
+  // Close to the maximum length: staying does not help.
+  await set(1, 4); const end = (await row()).expires_at;
+  const last = await call('session', 'POST', '/api/auth/session', { cookie, json: {} });
+  near(last.data.remainingSeconds, 4); assert.equal(last.data.endsBy, 'maximum'); assert.equal((await row()).expires_at, end);
+  assert.equal((await call('session', 'POST', '/api/auth/session', { cookie, json: {}, origin: 'https://other.example' })).status, 403, 'only from the site itself');
+  await set(61, 120);
+  assert.deepEqual([(await call('session', 'GET', '/api/auth/session?check=1', { cookie })).data.reason, (await call('session', 'POST', '/api/auth/session', { cookie, json: {} })).status], ['expired', 401], 'an ended session cannot be extended');
+});
+
 test('sessions: listed with their device, ended one at a time, only within the right account; idle ones are neither listed nor counted', async () => {
   const idOf = (list, current) => list.find((x) => x.current === current).id;
   const phone = await signIn('NASSER'), laptop = await signIn('NASSER'), ma = await signIn('MA001');

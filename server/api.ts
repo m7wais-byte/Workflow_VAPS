@@ -3,7 +3,7 @@
  * employee built from the session. Route handlers never read an employee ID from the request.
  */
 import { assertSameOrigin, authConfig, clearSessionCookie, fail, handle, reply, type AuthConfig } from "./http";
-import { readSession, type Session } from "./auth";
+import { readSession, type Renew, type Session } from "./auth";
 import { actorFor, context, employeeActive, loadRecords, type Context } from "./workspace";
 import type { Actor } from "../app/operations-model";
 
@@ -26,13 +26,13 @@ export function database(env: ApiEnv): D1Database {
  * Runs `work` for a signed-in employee. `allowPasswordChange` routes stay reachable while a temporary password must
  * still be replaced; everything else is blocked until it is.
  */
-export function signedIn(env: ApiEnv, request: Request, work: (s: Signed) => Promise<Response>, options: { allowPasswordChange?: boolean } = {}) {
+export function signedIn(env: ApiEnv, request: Request, work: (s: Signed) => Promise<Response>, options: { allowPasswordChange?: boolean; /** Whether this request counts as activity (server/auth.ts). */renew?: Renew } = {}) {
   return handle(async () => {
     const db = database(env), config = authConfig(env);
     if (!["GET", "HEAD"].includes(request.method)) assertSameOrigin(request, config);
     const { values } = await loadRecords(db);
     const ctx = context(values);
-    const result = await readSession(db, config, request, async (id) => employeeActive(ctx, id));
+    const result = await readSession(db, config, request, async (id) => employeeActive(ctx, id), new Date(), options.renew);
     if (!result.session) return reply({ error: SESSION_ENDED[result.reason], signedOut: true, reason: result.reason }, 401, result.reason === "missing" ? {} : { "Set-Cookie": clearSessionCookie(request) });
     const session = result.session;
     if (session.mustChangePassword && !options.allowPasswordChange) throw fail(403, "Change your temporary password to continue.");

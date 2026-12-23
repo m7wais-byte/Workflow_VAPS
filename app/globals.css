@@ -4091,3 +4091,11 @@ button.wb-cell { cursor:pointer; } button.wb-cell:hover { background:rgba(11,136
 .staff-photo-actions label.outline-button { cursor:pointer; }
 .staff-photo-actions label.is-busy { opacity:.6; pointer-events:none; }
 .staff-photo-editor .staff-photo-error { color:#b42318; }
+
+/* Session ending soon: stays clear of the form being typed in. */
+.session-warning { position:fixed; right:20px; bottom:20px; z-index:60; width:min(380px,calc(100vw - 32px)); padding:16px 18px; border:1px solid #ecd49a; border-left:4px solid #b7791f; border-radius:8px; background:#fffaf0; color:#3f525b; box-shadow:0 12px 32px rgba(7,25,34,.22); }
+.session-warning strong { color:var(--navy); font-size:1rem; }
+.session-warning p { margin:6px 0 10px; font-size:.875rem; line-height:1.5; }
+.session-warning-time b { font-variant-numeric:tabular-nums; }
+@media (max-width:600px) { .session-warning { right:16px; bottom:16px; } }
+@media print { .session-warning { display:none !important; } }

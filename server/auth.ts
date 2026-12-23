@@ -6,7 +6,14 @@ import { burnPasswordCheck, hashPassword, needsRehash, passwordProblem, randomTo
 import { fail, readCookie, cookieName, type AuthConfig } from "./http";
 
 export type AccountRow = { id: string; username: string; email: string | null; employee_id: string; password_hash: string; must_change_password: number; active: number; activated_at: string | null; password_changed_at: string | null; created_at: string; updated_at: string };
-export type Session = { idHash: string; accountId: string; username: string; employeeId: string; mustChangePassword: boolean; expiresAt: string };
+export type Session = { idHash: string; accountId: string; username: string; employeeId: string; mustChangePassword: boolean; expiresAt: string; /** Until the server ends the session: idle limit or maximum length, whichever is first. */remainingSeconds: number; endsBy: "idle" | "maximum" };
+/** Whether a request counts as activity: `auto` renews at most every few minutes, `never` only looks, `always` renews now. */
+export type Renew = "auto" | "never" | "always";
+/** Time left in a session. */
+function timeLeft(config: AuthConfig, expiresAt: string, lastSeenAt: string, now: number): Pick<Session, "remainingSeconds" | "endsBy"> {
+  const maximum = Date.parse(expiresAt) - now, idle = Date.parse(lastSeenAt) + minutes(config.sessionIdleMinutes) - now;
+  return { remainingSeconds: Math.max(0, Math.floor(Math.min(maximum, idle) / 1000)), endsBy: maximum <= idle ? "maximum" : "idle" };
+}
 
 /** One message for every failed sign-in: it never reveals whether the username exists, is inactive or is locked. */
 export const SIGN_IN_FAILED = "Sign-in failed. Check your work email or employee ID and your password and try again. After several failed attempts, sign-in is paused for 15 minutes.";
@@ -94,13 +101,13 @@ async function startSession(db: D1Database, config: AuthConfig, account: Account
     db.prepare("INSERT INTO sessions (id_hash, account_id, created_at, last_seen_at, expires_at, device) VALUES (?, ?, ?, ?, ?, ?)").bind(idHash, account.id, at, at, expiresAt, device || null),
     db.prepare("UPDATE accounts SET last_sign_in_at = ? WHERE id = ?").bind(at, account.id),
   ]);
-  return { token, maxAgeSeconds: config.sessionMaxHours * 3600, session: { idHash, accountId: account.id, username: account.username, employeeId: account.employee_id, mustChangePassword: !!account.must_change_password, expiresAt } satisfies Session };
+  return { token, maxAgeSeconds: config.sessionMaxHours * 3600, session: { idHash, accountId: account.id, username: account.username, employeeId: account.employee_id, mustChangePassword: !!account.must_change_password, expiresAt, ...timeLeft(config, expiresAt, at, nowDate.getTime()) } satisfies Session };
 }
 
 export type SessionResult = { session: Session } | { session: null; reason: "missing" | "expired" | "revoked" | "inactive" };
 
 /** Resolves the session cookie. Expired (absolute or idle), revoked and deactivated sessions are refused. */
-export async function readSession(db: D1Database, config: AuthConfig, request: Request, employeeActive: EmployeeCheck, nowDate = new Date()): Promise<SessionResult> {
+export async function readSession(db: D1Database, config: AuthConfig, request: Request, employeeActive: EmployeeCheck, nowDate = new Date(), renew: Renew = "auto"): Promise<SessionResult> {
   const token = readCookie(request, cookieName(request));
   if (!/^[a-f0-9]{64}$/.test(token)) return { session: null, reason: "missing" };
   const idHash = await sha256Hex(token);
@@ -114,8 +121,9 @@ export async function readSession(db: D1Database, config: AuthConfig, request: R
     return { session: null, reason: "expired" };
   }
   if (!row.active || !(await employeeActive(row.employee_id))) return { session: null, reason: "inactive" };
-  if (Date.parse(row.last_seen_at) + minutes(TOUCH_MINUTES) <= now) await db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(nowDate.toISOString(), idHash).run();
-  return { session: { idHash, accountId: row.account_id, username: row.username, employeeId: row.employee_id, mustChangePassword: !!row.must_change_password, expiresAt: row.expires_at } };
+  const touch = renew === "always" || (renew === "auto" && Date.parse(row.last_seen_at) + minutes(TOUCH_MINUTES) <= now);
+  if (touch) await db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(nowDate.toISOString(), idHash).run();
+  return { session: { idHash, accountId: row.account_id, username: row.username, employeeId: row.employee_id, mustChangePassword: !!row.must_change_password, expiresAt: row.expires_at, ...timeLeft(config, row.expires_at, touch ? nowDate.toISOString() : row.last_seen_at, now) } };
 }
 
 export async function revokeSession(db: D1Database, idHash: string, reason: string, at = new Date().toISOString()) {

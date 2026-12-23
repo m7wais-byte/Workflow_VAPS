@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { assetUrl } from "./deployment";
 import { api, ApiError, clearWorkspace, loadWorkspace, onSync, settled, type Me } from "./workspace-sync";
+import { SessionWarning } from "./session-warning";
 import { TurnstileWidget, useTurnstileSiteKey } from "./turnstile";
 
 const CHECK_FIRST = "Complete the security check (\"Verify you are human\"), then try again.";
@@ -60,7 +61,7 @@ export function AuthGate({ children }: { children: (session: SessionProps) => Re
   if (state.kind === "error") return <LoginLayout><div className="login-card"><span className="eyebrow">EMPLOYEE ACCESS</span><h2>Workspace unavailable</h2><div className="login-error" role="alert"><span>!</span>{state.message}</div><button className="login-submit" type="button" onClick={() => { setState({ kind: "checking" }); void start(); }}>Retry</button></div></LoginLayout>;
   if (state.kind === "signed-out") return <LoginScreen message={state.message} onSignedIn={(notice) => { setState({ kind: "checking" }); void start(notice); }} />;
   if (state.kind === "must-change") return <LoginLayout><div className="login-card"><span className="eyebrow">FIRST SIGN-IN</span><h2>Choose your password</h2><p>Your account was issued a temporary password. Choose a personal password to continue.</p><PasswordChangeForm username={state.username} submitLabel="Save password and continue" onChanged={() => { setState({ kind: "checking" }); void start("Password changed. Other sessions were signed out."); }} /><button className="text-button login-alt" type="button" onClick={() => void signOut()}>Sign out</button></div></LoginLayout>;
-  return <>{children({ me: state.me, generation: state.generation, signOut, reload: (notice) => void start(notice), notice: state.notice })}</>;
+  return <>{children({ me: state.me, generation: state.generation, signOut, reload: (notice) => void start(notice), notice: state.notice })}<SessionWarning onSignOut={() => void signOut()} /></>;
 }
 
 function LoginLayout({ children }: { children: ReactNode }) {
