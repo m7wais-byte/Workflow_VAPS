@@ -70,10 +70,22 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
   - **Not confirmed** is left out of group sends, because that email may have arrived. There are two cases, and the screen says which:
     - Microsoft did not answer: the link was cancelled, so even a delivered email no longer works. Use *Resend invitation* and tell the employee to use the newest email.
     - The server stopped part-way: the link still works. If the email is in Sent Items nothing more is needed; otherwise use *Resend invitation*.
-  - An account that was ever activated cannot be invited, including accounts created directly with a temporary password. Those employees use *Forgot your password*.
+  - An account that was ever activated cannot be invited, including accounts created directly with a temporary password. Those employees use *Forgot your password*, or an activation email (below) when their trial password was cancelled.
 - The account stays **inactive until the employee sets their own password** from the link. Then they are signed in, and afterwards sign in with their **work email or employee ID** (any capitalisation) and that password.
 - **Employee IDs:** existing employees keep their fixed IDs (SALIM, MA001, …). A new employee added in Settings → Employees gets the next free fixed ID (`VAPS-001`, `VAPS-002`, …), shown read-only and never changed; IDs that differ only by capitalisation are refused. The free-text field formerly labelled "Employee ID" is now "Staff code".
 - The status column shows Not invited / Invitation sent (with expiry) / Invitation expired / Active (with **last sign-in**) / Deactivated. Every invitation, activation and role change is audited.
+
+## Activating accounts that already exist (migration 0011)
+For accounts created during the trial, whose trial passwords were cancelled. New employees are still invited as above.
+- **Who:** an active account with a sign-in email whose password was cancelled (`accounts.password_cancelled_at`) and whose employee has not chosen one since. Migration 0011 fills that date from the audit records of the cancellation (`account.test_password_cancelled`). Anyone who has chosen a password, with the link or with *Forgot your password*, leaves the list by themselves. MA001 is never included.
+- **Settings → Sign-in accounts → Account activation** (MA001 only): tick employees, press **Send Activation Emails**, check the names and addresses, then *Send now*. Nobody is ticked in advance. The message goes to the address saved on the account; if that address changed since the page was loaded, nothing is sent.
+- **The link** is the same kind as an invitation link: personal, works once, 72 hours (`INVITE_TTL_HOURS`), stored only as a hash. Sending changes nothing on the account. When the employee chooses a password, the account keeps its employee ID, username, photo, permissions and history; earlier sessions and open password codes end.
+- **What ends an open link:** using it, a newer link, a password chosen with an emailed code, a changed email address, *Reset password*, or deactivating the account.
+- **Board:** Activated / Waiting / Not sent yet / Link expired / Sending failed / Not confirmed / Postponed, with the first and last sign-in. Sign-ins made before the trial password was cancelled are not counted.
+- **Resend** replaces the link on purpose. A group send never replaces a working link and follows the same *Not confirmed* rules as invitations.
+- **Postponed:** sign-in is off (for example a driver without an email). Assigning work depends on the employee record, not on the sign-in account, so transport can still be assigned.
+- **Before the first real send:** the links open the **first** `APP_ORIGIN` address, so put `https://central.vapsgateway.com` first. While Cloudflare Access is on, the Access sign-in may drop the link's token on the way back: the employee completes Access, then opens the link in the email again (the email says so). Try this with one account first.
+
 - **MA001 (VAPS Administrator) remains the Administrator.** The transfer to Zaid is not part of this change.
 
 ## Access roles
@@ -108,7 +120,7 @@ DNS on the sending domain (from the provider's dashboard): SPF and DKIM records,
 |---|---|---|
 | D1 binding | `DB` | Already declared in `.openai/hosting.json` |
 | R2 binding | `FILES` | **New**: `.openai/hosting.json` now declares `"r2": "FILES"`. Without it uploads and downloads return "File storage is not configured" |
-| Migrations | `drizzle/0001`–`0010` | 0003–0004 add only; 0005 adds invitations and marks accounts that already have a password as activated; 0006–0009 only add tables (OneDrive pilot, email outbox, password codes, staff photos); 0010 adds one optional column (`sessions.device`) and must run before the new code, or sign-in fails (the deploy workflow does this). Verified fresh and as upgrades |
+| Migrations | `drizzle/0001`–`0011` | 0003–0004 add only; 0005 adds invitations and marks accounts that already have a password as activated; 0006–0009 only add tables (OneDrive pilot, email outbox, password codes, staff photos); 0010 adds one optional column (`sessions.device`) and must run before the new code, or sign-in fails (the deploy workflow does this); 0011 adds `accounts.password_cancelled_at` and fills it from the audit log, and must also run before the new code. Verified fresh and as upgrades |
 | `AUTH_SESSION_MAX_HOURS` | optional, default `12` (1–72) | Absolute session lifetime |
 | `AUTH_SESSION_IDLE_MINUTES` | optional, default `120` (5–1440) | Idle timeout |
 | `ADMIN_SETUP_TOKEN` | secret, only for the one-time setup | Remove after the Administrator account exists |

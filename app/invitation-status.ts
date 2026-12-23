@@ -20,6 +20,11 @@ export type InvitationFacts = {
 export function invitationState({ eligible, email, account, last }: InvitationFacts): InvitationState {
   if (account?.activatedAt) return account.active ? "active" : "deactivated";
   if (!eligible) return "unavailable";
+  return linkState({ email, account, last });
+}
+
+/** Where the last one-time link stands, whichever kind it is. */
+function linkState({ email, account, last }: Omit<InvitationFacts, "eligible">) {
   if (last?.status === "uncertain") return "unconfirmed";
   if (account?.invitationExpiresAt) {
     // "blocked" is a later resend that was refused before anything changed: the earlier link still works.
@@ -32,6 +37,21 @@ export function invitationState({ eligible, email, account, last }: InvitationFa
   if (last?.status === "blocked") return "blocked";
   return account?.invitedAt ? "expired" : "not-invited";
 }
+
+/**
+ * Accounts that already exist (Settings → Account activation). postponed: the trial password was cancelled and sign-in is
+ * off (for example a driver without an email). deactivated: switched off after the employee had a password of their own.
+ */
+export type ActivationState = "activated" | "waiting" | "not-sent" | "expired" | "failed" | "blocked" | "unconfirmed" | "interrupted" | "no-email" | "postponed" | "deactivated";
+export function activationState({ employeeActive, email, account, last }: { employeeActive: boolean; email: string; account: NonNullable<InvitationFacts["account"]> & { passwordCancelled: boolean }; last?: InvitationFacts["last"] }): ActivationState {
+  if (!account.active || !employeeActive) return account.passwordCancelled ? "postponed" : "deactivated";
+  if (!account.passwordCancelled) return "activated";
+  if (!email.trim()) return "no-email";
+  const state = linkState({ email, account, last });
+  return state === "sent" ? "waiting" : state === "not-invited" ? "not-sent" : state;
+}
+export const canSendActivation = (state: ActivationState) => ["not-sent", "failed", "blocked", "expired"].includes(state);
+export const isFailedActivation = (state: ActivationState) => state === "failed" || state === "blocked";
 
 /** A group send may include these. "unconfirmed" and "interrupted" are left out: that email may have arrived, so a person decides. */
 export const canInviteInGroup = (state: InvitationState) => ["not-invited", "failed", "blocked", "expired"].includes(state);

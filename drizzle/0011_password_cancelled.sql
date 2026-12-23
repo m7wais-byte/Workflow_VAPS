@@ -1,0 +1,2 @@
+ALTER TABLE `accounts` ADD `password_cancelled_at` text;--> statement-breakpoint
+UPDATE `accounts` SET `password_cancelled_at` = (SELECT MAX(`at`) FROM `audit_log` WHERE `audit_log`.`record_id` = `accounts`.`id` AND `audit_log`.`action` = 'account.test_password_cancelled') WHERE EXISTS (SELECT 1 FROM `audit_log` WHERE `audit_log`.`record_id` = `accounts`.`id` AND `audit_log`.`action` = 'account.test_password_cancelled');
