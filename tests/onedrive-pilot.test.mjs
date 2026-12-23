@@ -373,6 +373,23 @@ test('closing: refused while OneDrive is disconnected and a file is waiting; the
   assert.equal((await j.run(close, 1)).status, 200);
 });
 
+test('final close of a job with cylinders: the redress comes first, then OneDrive must confirm the files', async () => {
+  const jobId = 'OM-P-26-959', serial = 'CLOSE-959', since = '2026-01-02T08:00:00.000Z';
+  const j = await issuedJob(jobId, 959, { report: await storedOnly('Close-9.pdf'), extra: { clientDisposal: { by: 'SALIM', at: since }, cylindersReleased: { by: 'SALIM', at: since, assignee: 'MOHSIN' } } });
+  await DB.prepare('UPDATE jobs SET payload = ? WHERE id = ?').bind(JSON.stringify({ ...j.job, samples: [{ id: '1.01', bottleSerial: serial }] }), jobId).run();
+  const finalClose = [{ type: 'final-close', note: '' }], before = ms.calls.length;
+  const early = await j.run(finalClose, 1);
+  assert.equal(early.status, 403); assert.match(early.data.error, /Still to do: CLOSE-959/); assert.equal(ms.calls.length, before, 'no copy is tried');
+  const entry = { state: 'ready', by: 'MOHSIN', at: '2026-01-03T08:00:00.000Z', checks: { emptied: true, cleaned: true, certified: true, pressureTested: true } };
+  await DB.prepare("INSERT INTO settings (key, value, revision, updated_by, updated_at) VALUES ('vaps-cylinder-status-v1', ?, 1, 'MOHSIN', ?)").bind(JSON.stringify({ [serial.toLowerCase()]: { ...entry, history: [entry] } }), at).run();
+  ms.down = true;
+  const refused = await j.run(finalClose, 1);
+  assert.equal(refused.status, 422); assert.match(refused.data.error, /Close-9\.pdf/); assert.equal((await j.stored()).operations.finalClose, undefined);
+  ms.down = false;
+  const done = await j.run(finalClose, 1);
+  assert.equal(done.status, 200, JSON.stringify(done.data)); assert.equal((await j.stored()).operations.finalClose.by, 'SALIM');
+});
+
 test('closing a correction: refused while the revised report is not confirmed on OneDrive, although the client approval was recorded before', async () => {
   const approved = { version: 1, status: 'Approved', text: 'S', preparedBy: 'MOHSIN', preparedAt: at, checker: '', approvedBy: 'SALIM', approvedAt: at, comments: '', snapshot: '' };
   const j = await issuedJob('OM-P-26-953', 953, { report: await storedOnly('Revision-2.pdf'), extra: { scopeConfirmedAt: at, dispatchedAt: at, dispatchedBy: 'SALIM', samplingReports: [approved], clientDisposal: { by: 'SALIM', at: '2026-01-01T08:00:00.000Z' },

@@ -12,6 +12,7 @@ import { revisionForCorrection,
   operationsFor, interimReport, dataReviewers, isDraft, latestData, latest, samplingApproved, legacyDispatch, dataReviewRequired, unplannedValidation,
   validationScopes, allWorkDone, finalReady, operationComplete, additionalWorkPending, externalStage, validationCatalogue,
   streamLead, latestLabScope, type ActivityRecord, type Stream,
+  closingStep, closingStepLabel,
 } from './operations-model';
 import { preparationDone } from './sampling-validation';
 import { jobStages, type TrackState } from './job-workflow-model';
@@ -45,6 +46,8 @@ export type FlowNow = { section: FlowSectionId; team: string; text: string; owne
 export type JobFlow = {
   sections: FlowSection[]; state: FlowState; status: string; current: string; now: FlowNow[]; next: string; nextTeam?: string;
   done: number; total: number; summary: string; closed: boolean; draft: boolean; correction: boolean; blocked: boolean;
+  /** Work finished, final close still to come: what is left (never shown to clients). */
+  followUp?: string;
   additionalWork: boolean; responsible: string[]; responsibleIds: string[]; lastUpdate?: string;
 };
 
@@ -262,11 +265,13 @@ export function jobFlow(job: JobRecord, roles: Responsibilities = storedResponsi
     : sections.find((s) => s.state !== 'completed' && !s.current)?.label || 'Complete the work in progress';
   const counted = steps.map((x) => x.step), done = counted.filter((s) => s.state === 'completed').length;
   const additionalWork = modern && additionalWorkPending(job);
-  const status = draft ? 'Draft' : closed ? 'Completed' : correction ? 'Correction needed' : blocked ? 'Blocked' : additionalWork ? 'Additional work in progress' : 'In progress';
-  const state: FlowState = closed ? 'completed' : correction || blocked ? 'blocked' : draft ? 'not-started' : 'in-progress';
-  const responsible = closed ? [] : [...new Set(now.map((n) => n.team))];
+  // Finished work stays in follow-up until the final close (operations-model.ts closingStep). `closed` still means the work is done, so it is never overdue.
+  const pendingClose = closed ? closingStep(job) : undefined, followUp = pendingClose && closingStepLabel[pendingClose];
+  const status = draft ? 'Draft' : followUp ? 'In follow-up' : closed ? 'Completed' : correction ? 'Correction needed' : blocked ? 'Blocked' : additionalWork ? 'Additional work in progress' : 'In progress';
+  const state: FlowState = followUp ? 'in-progress' : closed ? 'completed' : correction || blocked ? 'blocked' : draft ? 'not-started' : 'in-progress';
+  const responsible = pendingClose ? [pendingClose === 'cylinders' ? 'Sampling and job coordinator' : 'Job coordinator'] : closed ? [] : [...new Set(now.map((n) => n.team))];
   return {
-    sections, state, status, current: closed ? 'Completed' : current.map((s) => s.label).join(' + ') || 'Not started', now, next, nextTeam: nextStep?.step.team,
+    sections, state, status, current: followUp ? 'Follow-up' : closed ? 'Completed' : current.map((s) => s.label).join(' + ') || 'Not started', now, next: followUp || next, followUp, nextTeam: nextStep?.step.team,
     done, total: counted.length, summary: `${done} of ${counted.length} required steps completed${lab?.pendingScope ? ' · laboratory tests to be confirmed' : ''}`,
     closed, draft, correction, blocked, additionalWork, responsible, responsibleIds: [...new Set(now.flatMap((n) => n.owners))], lastUpdate: job.lastUpdatedAt || undefined,
   };

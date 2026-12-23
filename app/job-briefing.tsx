@@ -4,7 +4,8 @@
 import { useState } from "react";
 import { Settings2, PlayCircle } from "lucide-react";
 import type { JobRecord } from "./page";
-import { revisionForCorrection, openCorrection, samplingApproved, samplingTeam, samplingWorkers, samplingStarted, canManageJobAccess, canViewJobAccess, operationsFor, jobFinished, issuePending, finalIssued, latest, omanDay, jobCylinderSerials, hasAccess, holder, type Actor, type Command } from "./operations-model";
+import { cylindersToRedress, readCylinderStatus } from "./cylinder-status";
+import { closingStep, revisionForCorrection, openCorrection, samplingApproved, samplingTeam, samplingWorkers, samplingStarted, canManageJobAccess, canViewJobAccess, operationsFor, jobFinished, issuePending, finalIssued, latest, omanDay, jobCylinderSerials, hasAccess, holder, type Actor, type Command } from "./operations-model";
 import { legacyPlan, planRecordCount, rowSummary } from "./sampling-plan";
 import { ukDate, ukDateTime } from "./uk-format";
 import { PersonOptions } from "./person-picker";
@@ -111,7 +112,16 @@ export function CylinderRelease({ job, actor, onCommand }: Omit<Props, "onStarte
   if (!issuePending(job) && !serials.length && o.clientDisposal) return <section className="panel ops-panel cyl-release is-done"><h2>Client approved · samples disposed</h2><p>Client approval of the final report and the sample disposal instruction recorded by {name(o.clientDisposal.by)} on {ukDateTime(o.clientDisposal.at)}{o.clientDisposal.note ? ": " + o.clientDisposal.note : ""}. This job holds no cylinders.</p></section>;
   const rel = o.cylindersReleased;
   const canRelease = hasAccess(actor, "createJob") || actor.id === o.dispatchedBy;
-  if (rel && !issuePending(job)) return <section className="panel ops-panel cyl-release is-done"><h2>Cylinders released</h2><p>{name(rel.by)} released {serials.length} cylinder{serials.length === 1 ? "" : "s"} on {ukDateTime(rel.at)}: {serials.join(", ")}. {rel.assignee ? name(rel.assignee) + " releases and redresses them (dispose, clean, certify, pressure test) in" : "The sampling team collects, cleans, certifies and checks them in"} <a href="#sampling">Sampling → Cylinders</a>.</p></section>;
+  if (rel && !issuePending(job)) {
+    const done = o.finalClose, step = closingStep(job), left = step === "cylinders" ? cylindersToRedress(job, readCylinderStatus()) : [];
+    const close = () => { try { onCommand({ type: "final-close", note }); setNote(""); setError(""); } catch (e) { setError((e as Error).message); } };
+    return <section className={"panel ops-panel cyl-release" + (step ? "" : " is-done")}><h2>{done ? "Job closed · cylinders released and redressed" : step ? left.length ? "In follow-up · cylinders being redressed" : "Cylinders redressed · close the job" : "Cylinders released"}</h2><p>{name(rel.by)} released {serials.length} cylinder{serials.length === 1 ? "" : "s"} on {ukDateTime(rel.at)}: {serials.join(", ")}. {step && !left.length || done ? "Every cylinder has been redressed or taken out of service in" : rel.assignee ? name(rel.assignee) + " releases and redresses them (dispose, clean, certify, pressure test) in" : "The sampling team collects, cleans, certifies and checks them in"} <a href="#sampling">Sampling → Cylinders</a>.</p>
+      {done && <p className="briefing-note">Final close recorded by {name(done.by)} on {ukDateTime(done.at)}{done.note ? ": " + done.note : ""}.</p>}
+      {left.length > 0 && <p className="briefing-note">Still to redress: <strong>{left.join(", ")}</strong>. The job can be closed after that.</p>}
+      {step === "cylinders" && !left.length && (openCorrection(job) ? <p className="briefing-note">Close the open correction first.</p> : canRelease ? <div className="cyl-release-form"><label><span>Note (optional)</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label><button type="button" className="attention-button" onClick={close}>Close the job</button></div> : <p className="briefing-note">The job coordinator records the final close.</p>)}
+      {error && <p className="ops-error" role="alert">{error}</p>}
+    </section>;
+  }
   const release = () => { try { onCommand({ type: "release-cylinders", note, assignee }); setError(""); } catch (e) { setError((e as Error).message); } };
   const client = o.clientDisposal;
   const issued = finalIssued(job);

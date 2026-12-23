@@ -146,7 +146,12 @@ test('completed job: every activity completed with actual dates and the report i
   assert.match(w.now, /waiting for client approval/); assert.match(w.sentence, /Waiting for client approval of the final report and the sample disposal instruction/);
   assert.equal(w.done, w.total - 1); const omanDay = (at) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Muscat' }).format(new Date(at));
   assert.equal(w.expected.date, omanDay(o.finalReports.at(-1).approvedAt), 'the report delivery date is unchanged (its Oman day)');
-  const v = view({ ...j4, operations: { ...o, clientDisposal: { by: 'SALIM', at: '2026-11-20T08:00:00.000Z' } }, status: 'Completed' });
+  const clientDisposal = { by: 'SALIM', at: '2026-11-20T08:00:00.000Z' };
+  // The job holds cylinders: it stays in follow-up after the client's approval, until the final close (owner decision, 22 Dec).
+  const f = view({ ...j4, operations: { ...o, clientDisposal }, status: 'Completed' });
+  assert.equal(f.followUp, true); assert.equal(f.currentStage, 'Follow-up'); assert.match(f.now, /cylinders to be released/); assert.match(f.sentence, /stays in follow-up until its cylinders are redressed/);
+  const v = view({ ...j4, operations: { ...o, clientDisposal, cylindersReleased: clientDisposal, finalClose: clientDisposal }, status: 'Completed' });
+  assert.equal(v.followUp, undefined);
   assert.equal(v.closed, true); assert.equal(v.currentStage, 'Completed'); assert.equal(v.stages.at(-1).status, 'completed');
   assert.ok(v.rows.every(r => r.status === 'completed' && r.actual));
   assert.equal(v.expected.kind, 'actual'); assert.equal(v.expected.date, omanDay(o.finalReports.at(-1).approvedAt));

@@ -8,7 +8,7 @@ import { isValidationTest, validationStepNames, validationStream } from './lab-w
 import { catalogueIds } from './test-catalogue';
 import type { TestRouting } from './test-routing';
 import { preparationDone } from './sampling-validation';
-import { backupCylinders } from './cylinder-status';
+import { backupCylinders, cylindersToRedress, readCylinderStatus } from './cylinder-status';
 import type { LabTeams } from './lab-teams';
 import { needsReview, type StoredFluidType } from './scope-catalogue';
 import { normalizeEstimate, estimateKeyPattern, type ScheduleEstimate } from './schedule-estimate';
@@ -55,6 +55,7 @@ export type Correction = { id:string; reason:string; changes:string; /** Complet
 export type Operations = { version:1; corrections?:Correction[]; labScopes?:LabScopeVersion[]; samplingData?:DataReview[]; revision:number; originalRequest:string[]; scope:ScopeRecord[]; activities:ActivityRecord[]; conditions:{pressure:string;pressureUnit:string;temperature:string;temperatureUnit:string;notes:string}; scopeConfirmedAt?:string; dispatchedAt?:string; dispatchedBy?:string; samplingReports:ReportVersion[]; finalReports:ReportVersion[]; /** Legacy only: sample handover is no longer a workflow step; saved records are kept but never read. */handover?:{sampleIds:string[];/** Container identifier per sample (bottle serial or glass-container ID). */bottles:Record<string,string>;containerTypes?:Record<string,ContainerType>;sentBy:string;sentAt:string;receivedBy?:string;receivedAt?:string;notes:string}; additions:{id:string;title:string;reason:string;by:string;at:string;confirmedAt?:string;destination?:Destination;/** Approved for an open correction, so its scope can be confirmed. */correctionRequest?:string}[]; history:{at:string;by:string;action:string;reason:string}[];
  /** When the accountable sampling employee pressed Start job. */samplingStart?:{by:string;at:string};
  /** When the coordinator released this job's cylinders back to the sampling team for cleaning and checks. *//** The client approved the final report and told us to dispose of the samples (recorded by the coordinator). */clientDisposal?:{by:string;at:string;note?:string}; cylindersReleased?:{by:string;at:string;/** Sampling employee assigned to release and redress the cylinders; older releases went to the job's sampling crew. */assignee?:string};
+ /** Final close of a job with cylinders: recorded by the coordinator once every cylinder is redressed. A job without cylinders closes with the client's approval. */finalClose?:{by:string;at:string;note?:string};
  /** Backup sampling employees who may also work on the sampling (set in Job access). Others in the sampling team only view the job. */samplingEditors?:string[];
  /** Planning estimates for the job progress overview, keyed by progress row (schedule-estimate.ts). Never changes statuses or completion records. */progressPlan?:Record<string,ScheduleEstimate> };
 export const clarificationItems = [
@@ -107,6 +108,20 @@ export const finalIssued=(job:JobRecord)=>{const r=latest(operationsFor(job).fin
 export const issuedByRecord=(job:JobRecord,r:ReportVersion|undefined=latest(operationsFor(job).finalReports))=>{const o=operationsFor(job);const recorded=[o.clientDisposal?.at,o.cylindersReleased?.at].filter((at):at is string=>!!at);return recorded.length>0&&(!r?.approvedAt||recorded.some(at=>at>=r.approvedAt!));};
 /** Approved internally, not yet issued to the client. */
 export const issuePending=(job:JobRecord)=>(!!job.operations?.dispatchedAt||!!openCorrection(job))&&operationComplete(job)&&!finalIssued(job)&&!issuedByRecord(job);
+/**
+ * What still keeps a finished job in follow-up, or undefined once it is finally closed (owner decision, 22 Dec): the
+ * report is issued, the client's approval is recorded and, only when the job has cylinders, they are released,
+ * redressed and the final close is recorded. Jobs from before these steps were recorded stay closed.
+ */
+export type ClosingStep='issue'|'client'|'release'|'cylinders';
+export const closingStep=(job:JobRecord):ClosingStep|undefined=>{
+ const o=job.operations;if(!o||!jobFinished(job))return undefined;
+ if(issuePending(job))return 'issue';if(o.finalClose)return undefined;
+ if(!o.clientDisposal)return o.cylindersReleased||!o.dispatchedAt?undefined:'client';
+ if(!jobCylinderSerials(job).length)return undefined;
+ return o.cylindersReleased?'cylinders':'release';
+};
+export const closingStepLabel:Record<ClosingStep,string>={issue:'Final report to be issued to the client',client:'Client approval and sample disposal instruction',release:'Release of the cylinders',cylinders:'Cylinder redress and final close'};
 /** The client has received a final report: one was recorded as issued, or (older jobs) the client's approval or the cylinder release was recorded. */
 export const reportReleased=(job:JobRecord)=>{const o=operationsFor(job);return o.finalReports.some(r=>!!r.issuedAt)||!!o.clientDisposal||!!o.cylindersReleased;};
 /** Calendar day (yyyy-mm-dd) in Oman for an ISO time. */
@@ -351,6 +366,7 @@ export type Command =
  /** After the job is finished, the coordinator releases its cylinders to the sampling team for cleaning, certification and checks. */
  /** The coordinator records that the client approved the final report and instructed disposal of the samples. Cylinders are discharged only after this. */
  | {type:'client-disposal';note?:string}
+ | {type:'final-close';note?:string}
  | {type:'release-cylinders';note?:string;/** Sampling employee who collects and redresses the cylinders. */assignee?:string}
  /** Job access: which backup sampling employees may work on the sampling (the rest view only). */
  | {type:'job-access';editors:string[];reason:string}
@@ -462,12 +478,26 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
   if(!hasAccess(actor,'createJob')&&actor.id!==o.dispatchedBy)throw Error('Only the job coordinator can release the cylinders of a job.');
   if(o.cylindersReleased)throw Error('The cylinders of this job were already released.');
   if(!jobFinished(job))throw Error('Cylinders are released after the job is finished (final report approved).');
+  if(issuePending(job))throw Error('Record first that the final report was issued to the client.');
   if(!o.clientDisposal)throw Error('Cylinders are discharged after the client approves the final report and instructs disposal of the samples. Record that first.');
   const serials=jobCylinderSerials(job);if(!serials.length)throw Error('This job holds no cylinders.');
   if(!command.assignee)throw Error('Select the sampling employee who releases and redresses the cylinders.');active(actor,command.assignee);
   o.cylindersReleased={by:actor.id,at:now,assignee:command.assignee};
   const d=new Date(now);const pad=(n:number)=>String(n).padStart(2,'0');
   next.events=[...(job.events||[]),{date:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,time:`${pad(d.getHours())}:${pad(d.getMinutes())}`,description:'Cylinders released by '+(actor.employees.find(e=>e.id===actor.id)?.name||actor.id)+' to '+(actor.employees.find(e=>e.id===command.assignee)?.name||command.assignee)+' to release and redress (dispose, clean, certify, pressure test): '+serials.join(', ')+(command.note?.trim()?'. Note: '+command.note.trim():''),createdBy:actor.id,createdAt:now,auto:true}];
+  break;
+ }
+ case 'final-close':{
+  if(!hasAccess(actor,'createJob')&&actor.id!==o.dispatchedBy)throw Error('Only the job coordinator records the final close of a job.');
+  if(o.finalClose)throw Error('The final close of this job is already recorded.');
+  if(openCorrection(job))throw Error('Close the open correction first.');
+  const step=closingStep(job);
+  if(step!=='cylinders')throw Error(step?'This job is not ready to close. Still to do: '+closingStepLabel[step]+'.':'This job needs no separate final close.');
+  const left=cylindersToRedress(job,readCylinderStatus());
+  if(left.length)throw Error('This job stays in follow-up until its cylinders are redressed. Still to do: '+left.join(', ')+'.');
+  o.finalClose={by:actor.id,at:now,...(command.note?.trim()?{note:command.note.trim()}:{})};reason=command.note?.trim()||'';
+  const d=new Date(now);const pad=(n:number)=>String(n).padStart(2,'0');
+  next.events=[...(job.events||[]),{date:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,time:`${pad(d.getHours())}:${pad(d.getMinutes())}`,description:'Job finally closed: cylinders released and redressed. Recorded by '+(actor.employees.find(e=>e.id===actor.id)?.name||actor.id)+(command.note?.trim()?'. Note: '+command.note.trim():''),createdBy:actor.id,createdAt:now,auto:true}];
   break;
  }
  case 'job-access':{
@@ -931,7 +961,7 @@ export function applyOperation(job:JobRecord,command:Command,actor:Actor,now=new
  }
  o.revision++;o.history.push({at:now,by:actor.id,action:command.type,reason});next.lastUpdatedById=actor.id;next.lastUpdatedAt=now;
  // Recording the client's approval or discharging cylinders happens after the job is finished and never changes its status.
- if(command.type!=='client-disposal'&&command.type!=='release-cylinders'&&command.type!=='report-issue')next.status=operationComplete(next)?'Completed':samplingApproved(next)?'Sampling Completed':next.status==='Completed'?'Report Draft':next.status;
+ if(command.type!=='client-disposal'&&command.type!=='release-cylinders'&&command.type!=='final-close'&&command.type!=='report-issue')next.status=operationComplete(next)?'Completed':samplingApproved(next)?'Sampling Completed':next.status==='Completed'?'Report Draft':next.status;
  return next;
 }
 /** Next action once every data sheet is complete: the backup engineer confirms the review. */

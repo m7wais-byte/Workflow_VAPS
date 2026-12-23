@@ -415,7 +415,11 @@ The Sites edition signs each employee in with an individual username and passwor
   - The job editor shows *Saving… / All changes saved / Not saved* below the top bar.
 - **GC alert.** A Validation scope alerts each team's lead for that team's steps only. The PVT lead no longer counts GC; the Chemistry lead gets a "Chemistry step in PVT Validation" alert. GC review already went to the Chemistry lead.
 - **Closing waits for OneDrive (owner decision, 21 Dec).**
-  - Recording the client's approval (`client-disposal`) is the step that closes a job. The server refuses it while a file attached to the job is not confirmed on OneDrive (`closingGate`, server/onedrive.ts).
+  - Recording the client's approval (`client-disposal`) closes a job without cylinders. No extra step is added.
+  - **A job with cylinders (owner decision, 22 Dec)** stays *In follow-up* after that. The coordinator releases the cylinders, the sampling team redresses them in the register, and the coordinator records the final close (`final-close`).
+    - The final close is refused while a cylinder of the job has no Ready, Under maintenance or Damaged entry since the release, or while a correction is open. OneDrive is checked again at that moment.
+    - `closingStep` (operations-model.ts) says what is left. Follow-up is shown to staff only, stays in the active lists and is never counted as overdue. Jobs released before the client approval was recorded separately stay closed.
+  - At both closing steps, the server refuses while a file attached to the job is not confirmed on OneDrive (`closingGate`, server/onedrive.ts).
   - Missing copies are tried again first. Every earlier step, approval and issue included, works without OneDrive.
 - **OneDrive panel.**
   - The count and the badge come from one count.

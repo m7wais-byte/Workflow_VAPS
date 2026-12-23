@@ -118,11 +118,11 @@ export function ProgressBody({ view, today, canPlan, onSave }: { view: ProgressV
 
 /** Internal job page section: placed under the job header. */
 export function OverallProgress({ view, today, canPlan, onSave, children }: { view: ProgressView; today: string; canPlan?: (key: string) => boolean; onSave?: (row: ProgressRow, input: EstimateInput & { clientVisible: boolean }) => string | undefined; children?: React.ReactNode }) {
-  const overall: ProgressStatus = view.closed ? 'completed' : view.draft ? 'not-started' : 'in-progress';
+  const overall: ProgressStatus = view.closed && !view.followUp ? 'completed' : view.draft ? 'not-started' : 'in-progress';
   return <section className="panel pg-panel" aria-labelledby="pg-title">
     <header className="pg-head">
-      <div><span className="eyebrow">{view.closed ? 'JOB COMPLETED' : 'CURRENT STAGE'}</span><h2 id="pg-title">{view.closed ? 'All work completed' : view.currentStage}</h2></div>
-      <div className="pg-head-badges"><ProgressBadge status={overall} label={view.closed ? 'Completed' : view.draft ? 'Draft · not started' : 'In progress'} />{view.overdue > 0 && <span className="st-badge st-sm st-overdue"><Clock size={13} aria-hidden />{view.overdue} overdue</span>}</div>
+      <div><span className="eyebrow">{view.closed && !view.followUp ? 'JOB COMPLETED' : 'CURRENT STAGE'}</span><h2 id="pg-title">{view.closed && !view.followUp ? 'All work completed' : view.currentStage}</h2></div>
+      <div className="pg-head-badges"><ProgressBadge status={overall} label={view.followUp ? 'In follow-up' : view.closed ? 'Completed' : view.draft ? 'Draft · not started' : 'In progress'} />{view.overdue > 0 && <span className="st-badge st-sm st-overdue"><Clock size={13} aria-hidden />{view.overdue} overdue</span>}</div>
     </header>
     <ProgressBody view={view} today={today} canPlan={canPlan} onSave={onSave} />
     {children}
