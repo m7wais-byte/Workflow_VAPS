@@ -19,7 +19,7 @@ globalThis.fetch = async (input, init = {}) => {
 const { mf, DB, api, call } = await startSitesApi({
   login: 'app/api/auth/login/route.ts', password: 'app/api/auth/password/route.ts', link: 'app/api/auth/invitation/route.ts', code: 'app/api/auth/password-code/route.ts', session: 'app/api/auth/session/route.ts',
   invite: 'app/api/admin/invitations/route.ts', activate: 'app/api/admin/activations/route.ts', accounts: 'app/api/admin/accounts/route.ts', account: 'app/api/admin/accounts/[id]/route.ts', job: 'app/api/jobs/[id]/route.ts',
-}, ['export * as auth from "./server/auth.ts";', 'export * as status from "./app/invitation-status.ts";', 'export { defaultFieldData } from "./app/sample-defaults.ts";', 'export { cylinderCatalog } from "./app/cylinder-catalog.ts";'].join('\n'), {
+}, ['export * as auth from "./server/auth.ts";', 'export * as status from "./app/invitation-status.ts";', 'export { settleBackground } from "./server/background.ts";', 'export { defaultFieldData } from "./app/sample-defaults.ts";', 'export { cylinderCatalog } from "./app/cylinder-catalog.ts";'].join('\n'), {
   MAIL_PROVIDER: 'graph', GRAPH_TENANT_ID: '00000000-0000-0000-0000-0000000000cc', GRAPH_CLIENT_ID: '00000000-0000-0000-0000-0000000000dd', GRAPH_CLIENT_SECRET: 'sample-client-secret-for-tests',
   MAIL_SENDER: 'bsg@visionaps.com', APP_ORIGIN: 'https://vaps.example,https://old.example', MAIL_ALLOWED_RECIPIENTS: '*',
 });
@@ -65,7 +65,7 @@ test('activation: one personal link; the account changes only when it is used; i
   const sent = await send('SALIM', { group: true });
   assert.equal(sent.status, 200, JSON.stringify(sent.data)); assert.equal(sent.data.testLink, undefined);
   const mail = to('SALIM')[0], token = tokenOf('SALIM');
-  assert.equal(to('SALIM').length, 1); assert.match(mail.subject, /Activate your VAPS Central account/); assert.match(mail.html, /https:\/\/vaps\.example\/#invite=/, 'the first APP_ORIGIN address');
+  assert.equal(to('SALIM').length, 1); assert.match(mail.subject, /^Workflow VAPS: activate your account$/); assert.match(mail.html, /https:\/\/vaps\.example\/#invite=/, 'the first APP_ORIGIN address');
   assert.equal(Math.round((Date.parse(sent.data.expiresAt) - Date.now()) / 3_600_000), 72);
   const waiting = await DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(ids.SALIM).first();
   assert.deepEqual({ ...waiting, invited_at: 0, updated_at: 0 }, { ...before, invited_at: 0, updated_at: 0 }, 'sending changes nothing about sign-in');
@@ -170,9 +170,19 @@ test('a driver whose sign-in is off can still be assigned the transport, and sta
   const sample = { id: '1.01', sampler: '', bottle: cyl.type, samplerSerial: '', bottleSerial: cyl.serial, bottleCapacity: cyl.capacity, calibrationStatus: 'Passed', pressureTestStatus: 'Passed', equipmentCondition: 'Good', preparedBy: 'SALIM', preparedAt: at, preparationRemarks: '', fieldData: { ...api.defaultFieldData(), sampleNature: 'WHS' }, dataComplete: false, dataCompletedBy: '', dataCompletedAt: '', pressure: '', temperature: '', depth: '', notes: '' };
   const id = 'OM-P-26-101';
   const job = { id, globalSequence: 101, jobNumber: id, clientCode: 'P', clientName: 'PDO', countryCode: 'OM', dateReceived: day, description: 'Onboarding test job (test data).', samplingInstructions: 'Test instructions.', samplingSource: 'Wellhead Sampling', well: 'TEST-WH-1', requiredTests: ['Black Oil — DL', 'Others — Water Analysis'], assignedEngineerId: 'MOHSIN', samplingTeamIds: ['HUSSEINI'], assignedDriverId: 'ALI', samples: [sample], stages: [], events: [], status: 'Job Created', currentStage: 'Sampling Preparation', nextAction: 'Start', ownerId: 'SALIM', responsibleId: 'MOHSIN', jobResponsibleId: 'SALIM', createdById: 'SALIM', createdAt: at, lastUpdatedById: 'SALIM', lastUpdatedAt: at, dueDate: day };
+  // Staff notifications on, as on the live site: the assignment is saved, others are told, the driver without an email is not.
+  env.NOTIFY_STAFF = 'assignment,review,returned'; const n = graph.sent.length;
   const r = await call('job', 'PUT', '/', { cookie: coordinator, params: { id }, json: { job, revision: 0, commands: [{ type: 'dispatch', engineer: 'MOHSIN', driver: 'ALI', team: ['HUSSEINI'] }] } });
   assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.job.assignedDriverId, 'ALI');
+  await api.settleBackground(); env.NOTIFY_STAFF = '';
+  assert.ok(graph.sent.length > n, 'the engineer is notified'); assert.equal(to('ALI').length, 0);
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM mail_outbox WHERE employee_id = 'ALI' AND status = 'sent'").first()).n, 0);
   assert.equal((await DB.prepare('SELECT active FROM accounts WHERE id = ?').bind(ids.ALI).first()).active, 0); assert.equal(await stateOf('ALI'), 'postponed');
+});
+
+test('activation: an inactive employee record shows as deactivated, not as postponed', () => {
+  const account = { active: true, activatedAt: 'x', passwordCancelled: true, invitedAt: null, invitationExpiresAt: null };
+  assert.equal(api.status.activationState({ employeeActive: false, email: 'a@b.test', account }), 'deactivated');
 });
 
 test.after(async () => { globalThis.fetch = realFetch; await mf.dispose(); });

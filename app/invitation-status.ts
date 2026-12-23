@@ -44,7 +44,8 @@ function linkState({ email, account, last }: Omit<InvitationFacts, "eligible">) 
  */
 export type ActivationState = "activated" | "waiting" | "not-sent" | "expired" | "failed" | "blocked" | "unconfirmed" | "interrupted" | "no-email" | "postponed" | "deactivated";
 export function activationState({ employeeActive, email, account, last }: { employeeActive: boolean; email: string; account: NonNullable<InvitationFacts["account"]> & { passwordCancelled: boolean }; last?: InvitationFacts["last"] }): ActivationState {
-  if (!account.active || !employeeActive) return account.passwordCancelled ? "postponed" : "deactivated";
+  if (!employeeActive) return "deactivated";
+  if (!account.active) return account.passwordCancelled ? "postponed" : "deactivated";
   if (!account.passwordCancelled) return "activated";
   if (!email.trim()) return "no-email";
   const state = linkState({ email, account, last });

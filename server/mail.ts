@@ -163,12 +163,12 @@ export function invitationMail(input: { to: string; name: string; employeeId: st
   return { to: input.to, subject: INVITATION_SUBJECT, text, html };
 }
 
-export const ACTIVATION_SUBJECT = "Activate your VAPS Central account";
+export const ACTIVATION_SUBJECT = "Workflow VAPS: activate your account";
 /** For an employee who already has an account: choose a password to start using it. */
 export function activationMail(input: { to: string; name: string; employeeId: string; link: string; expiresAt: string; dashboard: string }): Mail {
   const expires = omanTime(input.expiresAt);
   const lines = {
-    intro: "Your VAPS Central account is ready. Choose your password to activate it.",
+    intro: "Your Workflow VAPS account is ready. Choose your password to activate it.",
     expiry: `The link is personal, works once and expires on ${expires}.`,
     again: "If a Cloudflare page asks for your email and a code first, complete it, then open the link in this email again.",
     warning: "If you were not expecting this email, ignore it. Nobody at VAPS will ask you for your password.",
