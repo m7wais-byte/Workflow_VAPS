@@ -228,6 +228,7 @@ function legacySections(job: JobRecord): FlowSection[] {
 
 const phrases: Record<string, string> = { 'Team-lead review': 'in team-lead review', 'QC review': 'in QC review', 'Returned by QC · with team lead': 'returned by QC', 'External results · team-lead review': 'external results in team-lead review' };
 const phrase = (detail: string) => phrases[detail] || detail.charAt(0).toLowerCase() + detail.slice(1);
+export const nothingLeft = 'No further steps · all required work and approvals are complete';
 /** Same rules for every view. roles default to the saved responsibilities (demo setup included). */
 export function jobFlow(job: JobRecord, roles: Responsibilities = storedResponsibilities(), employees?: { id: string; active: boolean }[]): JobFlow {
   // Resolve each duty to a valid holder so a deactivated employee is never shown as responsible.
@@ -259,7 +260,7 @@ export function jobFlow(job: JobRecord, roles: Responsibilities = storedResponsi
   const firstLive = steps.findIndex((x) => x.step.state !== 'completed');
   const nextStep = firstLive < 0 ? undefined : steps.slice(firstLive).find((x) => x.step.state === 'not-started' && x.g.kind !== 'tests' && x.g.kind !== 'validation');
   const lab = sections.find((s) => s.id === 'laboratory');
-  const next = closed ? 'No further steps · all required work and approvals are complete'
+  const next = closed ? nothingLeft
     : nextStep ? nextStep.step.label
     : lab?.pendingScope && sections.find((s) => s.id === 'sampling')?.state !== 'completed' ? 'Laboratory scope release'
     : sections.find((s) => s.state !== 'completed' && !s.current)?.label || 'Complete the work in progress';

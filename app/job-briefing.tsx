@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Settings2, PlayCircle } from "lucide-react";
 import type { JobRecord } from "./page";
 import { cylindersToRedress, readCylinderStatus } from "./cylinder-status";
-import { closingStep, revisionForCorrection, openCorrection, samplingApproved, samplingTeam, samplingWorkers, samplingStarted, canManageJobAccess, canViewJobAccess, operationsFor, jobFinished, issuePending, finalIssued, latest, omanDay, jobCylinderSerials, hasAccess, holder, type Actor, type Command } from "./operations-model";
+import { closingStep, closingStepLabel, revisionForCorrection, openCorrection, samplingApproved, samplingTeam, samplingWorkers, samplingStarted, canManageJobAccess, canViewJobAccess, operationsFor, jobFinished, issuePending, finalIssued, latest, omanDay, jobCylinderSerials, hasAccess, holder, type Actor, type Command } from "./operations-model";
 import { legacyPlan, planRecordCount, rowSummary } from "./sampling-plan";
 import { ukDate, ukDateTime } from "./uk-format";
 import { PersonOptions } from "./person-picker";
@@ -22,6 +22,7 @@ export function briefingState(job: JobRecord): { label: string; tone: "st-comple
   if (correction) return { label: `Correction open · ${correction.id}`, tone: "st-in-progress", line: `Correction/Revision open: ${correction.reason}` };
   if (jobFinished(job)) return issuePending(job)
     ? { label: "Completed · report not issued", tone: "st-completed", line: "The job is completed. The final report is approved and waits to be issued to the client." }
+    : closingStep(job) ? { label: "In follow-up", tone: "st-in-progress", line: `The work is completed. Still to do: ${closingStepLabel[closingStep(job)!]}.` }
     : { label: "Completed", tone: "st-completed", line: "The job is completed." };
   if (o.finalReports.some((r) => r.status === "Approved")) return revisionForCorrection(job)
     ? { label: "Reopened · correction", tone: "st-in-progress", line: "The job was completed and is open again for a correction." }

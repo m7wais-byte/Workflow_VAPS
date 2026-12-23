@@ -6,7 +6,7 @@ import { appStorage } from "./app-storage";
 const loadEmployeesSafe = () => { try { return appStorage() ? loadDirectory().employees : initialDirectory().employees; } catch { return []; } };
 import type { JobRecord } from "./page";
 import { currentProgress, labComplete, labProgress, labRequested, validationRequested, isValidationTest, scopeText } from "./lab-work";
-import { jobFlow, clientState, scopeSummary, clientStatus, type JobFlow } from "./job-flow";
+import { nothingLeft, jobFlow, clientState, scopeSummary, clientStatus, type JobFlow } from "./job-flow";
 import { isDraft as draftJob, issuePending, finalIssued } from "./operations-model";
 import { jobProgressView, clientProgress, type ProgressView } from "./job-progress";
 import { localDate } from "./local-date";
@@ -181,8 +181,9 @@ export function jobSummary(job: JobRecord): JobSummary {
   if (job.operations || draftJob(job)) {
     const flow = jobFlow(job), section = (id: string) => flow.sections.find(s => s.id === id);
     const issue = clientIssue(job, flow);
+    // Staff follow-up after the work is done (client approval, cylinders, final close) is internal: clients see the job as completed.
     const dates = [["Job received", job.dateReceived], ["Sampling completed", section("sampling")?.completedAt], ["Laboratory work completed", section("laboratory")?.completedAt], ["Final report issued", issue.at]].filter((d): d is [string, string] => !!d[1]).map(([label, value]) => ({ label, value }));
-    return { ...base, version: 2, progress: JSON.parse(JSON.stringify(clientProgress(jobProgressView(job, { flow, today: localDate(), audience: "client" })))) as ProgressView, nodes: issue.nodes, history: issue.history, status: issue.pending ? "In progress" : clientStatus(flow), current: issue.pending ? "Final report" : flow.current, next: issue.pending ? "Final report to be issued to the client" : flow.next, done: flow.done - issue.masked + (issue.done ? 1 : 0), total: flow.total + 1, scope: scopeSummary(job), dates, scopeMissing: !job.operations?.scopeConfirmedAt };
+    return { ...base, version: 2, progress: JSON.parse(JSON.stringify(clientProgress(jobProgressView(job, { flow, today: localDate(), audience: "client" })))) as ProgressView, nodes: issue.nodes, history: issue.history, status: issue.pending ? "In progress" : clientStatus(flow), current: issue.pending ? "Final report" : flow.closed ? "Completed" : flow.current, next: issue.pending ? "Final report to be issued to the client" : flow.closed ? nothingLeft : flow.next, done: flow.done - issue.masked + (issue.done ? 1 : 0), total: flow.total + 1, scope: scopeSummary(job), dates, scopeMissing: !job.operations?.scopeConfirmedAt };
   }
   return base;
 }

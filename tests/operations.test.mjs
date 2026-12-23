@@ -226,7 +226,7 @@ test('review fixes: a revision approved after the client approval still has to b
  assert.throws(()=>step(j,{type:'correction-close',id:'COR-1',outcome:'Well name corrected.'},'MA001'),/was issued to the client before COR-1 is closed/);
  j=step(j,{type:'report-issue'},'SALIM');assert.equal(issuePending(j),false);
  j=step(j,{type:'correction-close',id:'COR-1',outcome:'Well name corrected.'},'MA001');
- assert.equal(briefingState(j).label,'Completed');
+ assert.equal(briefingState(j).label,'In follow-up','the job still holds a cylinder');assert.match(briefingState(j).line,/Release of the cylinders/);
 });
 
 test('review fixes: an older job whose client approval was recorded without an issue step counts as issued for reopening',()=>{

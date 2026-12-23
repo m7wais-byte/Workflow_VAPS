@@ -131,6 +131,15 @@ test('final close: a job with cylinders stays in follow-up until they are redres
   assert.equal(view().followUp, true); assert.match(view().now, /cylinders being redressed/);
   assert.equal(view('client').followUp, undefined); assert.doesNotMatch(JSON.stringify(view('client')), /redress|follow-up/i, 'internal steps stay internal');
 
+  // The summary shared with the client reads the same flow: it must stay as it was.
+  const { jobSummary } = await bundle('app/job-workflow-model.ts');
+  const beforeRelease = structuredClone(j); delete beforeRelease.operations.cylindersReleased; beforeRelease.events = []; assert.equal(closingStep(beforeRelease), 'release');
+  for (const job of [beforeRelease, j]) {
+    const s = jobSummary(job);
+    assert.deepEqual([s.status, s.current], ['Completed', 'Completed']); assert.match(s.next, /No further steps/);
+    assert.doesNotMatch(JSON.stringify(s), /follow-up|redress|final close/i);
+  }
+
   const key = 'vaps-cylinder-status-v1', save = (records) => store.set(key, JSON.stringify(records));
   const entry = (state, when) => ({ state, by: 'MOHSIN', at: when, checks: all, note: 'n' });
   const item = () => workItems([j], actor('SALIM'), '2026-11-25');
