@@ -139,9 +139,10 @@ export const resetGraphToken = () => { cachedToken = null; };
 
 export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+const omanTime = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Muscat", hour12: false }).format(new Date(iso)) + " (Oman time)";
 export const INVITATION_SUBJECT = "Your VAPS PVT Lab & Sampling account";
 export function invitationMail(input: { to: string; name: string; employeeId: string; link: string; expiresAt: string; dashboard: string }): Mail {
-  const expires = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Muscat", hour12: false }).format(new Date(input.expiresAt)) + " (Oman time)";
+  const expires = omanTime(input.expiresAt);
   const text = [
     `Hello ${input.name},`,
     "",
@@ -160,6 +161,24 @@ export function invitationMail(input: { to: string; name: string; employeeId: st
     + `<p>After that, sign in at <a href="${escape(input.dashboard)}">${escape(input.dashboard)}</a> with this email address or your employee ID (<strong>${escape(input.employeeId)}</strong>) and your password.</p>`
     + `<p style="color:#6b818c">If you were not expecting this invitation, ignore this email. Nobody at VAPS will ask you for your password.</p>`;
   return { to: input.to, subject: INVITATION_SUBJECT, text, html };
+}
+
+export const ACTIVATION_SUBJECT = "Workflow VAPS: activate your account";
+/** For an employee who already has an account: choose a password to start using it. */
+export function activationMail(input: { to: string; name: string; employeeId: string; link: string; expiresAt: string; dashboard: string }): Mail {
+  const expires = omanTime(input.expiresAt);
+  const lines = {
+    intro: "Your Workflow VAPS account is ready. Choose your password to activate it.",
+    expiry: `The link is personal, works once and expires on ${expires}.`,
+    again: "If a Cloudflare page asks for your email and a code first, complete it, then open the link in this email again.",
+    warning: "If you were not expecting this email, ignore it. Nobody at VAPS will ask you for your password.",
+  };
+  const text = [`Hello ${input.name},`, "", lines.intro, input.link, "", lines.expiry, lines.again, "",
+    `After that, sign in at ${input.dashboard} with this email address or your employee ID (${input.employeeId}) and your password.`, "", lines.warning].join("\n");
+  const html = `<p>Hello ${escape(input.name)},</p><p>${lines.intro}</p><p><a href="${escape(input.link)}">Choose your password</a></p><p>${escape(lines.expiry)}</p><p>${lines.again}</p>`
+    + `<p>After that, sign in at <a href="${escape(input.dashboard)}">${escape(input.dashboard)}</a> with this email address or your employee ID (<strong>${escape(input.employeeId)}</strong>) and your password.</p>`
+    + `<p style="color:#6b818c">${lines.warning}</p>`;
+  return { to: input.to, subject: ACTIVATION_SUBJECT, text, html };
 }
 
 /** "2026-12-07 09:30 UTC" */

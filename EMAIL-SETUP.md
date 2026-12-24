@@ -5,6 +5,7 @@ Workflow VAPS sends four kinds of email from **bsg@visionaps.com**. The sender i
 | Email | Sent when | To |
 |---|---|---|
 | Employee invitation | MA001 presses *Send invitation* (Settings → Sign-in accounts) | The work email entered for that employee |
+| Account activation | MA001 presses *Send Activation Emails* (Settings → Sign-in accounts → Account activation) | The sign-in email saved on that existing account |
 | Password code and password-changed notice | An employee asks for a code under *Forgot your password or setting it up for the first time?* on the sign-in page; the notice follows when a password was set with it | The sign-in email on that account, nothing else |
 | Employee notification | A workflow action newly lands on an employee: **assignment** (job, sampling, test), **review** (data, report, team-lead, QC, approval), **returned** for correction | The employee's work email (the email on their sign-in account) |
 | Client notification | An approved client-facing milestone: **sampling-report** approved, **interim** (validation results complete), **final-report** issued (sent when the coordinator records that the approved final report was issued to the client, not at VAPS’s internal approval; the client’s own approval is recorded later) | The job's client focal point email (Job Setup) |

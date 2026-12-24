@@ -206,10 +206,10 @@ export function PasswordChangeForm({ username, onChanged, submitLabel = "Change 
 
 /** The page an invitation link opens: shows who it is for, then the employee chooses their own password. */
 function InvitationScreen({ token, onDone, onCancel }: { token: string; onDone: (message: string) => void; onCancel: () => void }) {
-  const [info, setInfo] = useState<{ name: string; employeeId: string; email: string; expiresAt: string } | null>(null);
+  const [info, setInfo] = useState<{ name: string; employeeId: string; email: string; expiresAt: string; existing: boolean } | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ password: "", confirm: "" });
-  useEffect(() => { api<{ name: string; employeeId: string; email: string; expiresAt: string }>("/api/auth/invitation", { method: "POST", json: { action: "check", token } }).then(setInfo).catch((e: Error) => setError(e.message)); }, [token]);
+  useEffect(() => { api<{ name: string; employeeId: string; email: string; expiresAt: string; existing: boolean }>("/api/auth/invitation", { method: "POST", json: { action: "check", token } }).then(setInfo).catch((e: Error) => setError(e.message)); }, [token]);
   async function submit(event: FormEvent) {
     event.preventDefault(); if (busy) return;
     if (form.password !== form.confirm) { setError("The passwords do not match."); return; }
@@ -219,9 +219,9 @@ function InvitationScreen({ token, onDone, onCancel }: { token: string; onDone: 
   }
   return <LoginLayout><div className="login-card">
     <div className="login-mobile-logo"><img src={assetUrl("/vaps-logo.png")} alt="VAPS" /></div>
-    <span className="eyebrow">ACCOUNT INVITATION</span>
+    <span className="eyebrow">{!info ? "VAPS CENTRAL ACCOUNT" : info.existing ? "ACCOUNT ACTIVATION" : "ACCOUNT INVITATION"}</span>
     <h2>Set your password</h2>
-    {!info && !error && <p role="status">Checking your invitation…</p>}
+    {!info && !error && <p role="status">Checking your link…</p>}
     {info && <><p>Welcome, <strong>{info.name}</strong>. Choose the password you will use to sign in.</p>
       <dl className="invite-facts"><div><dt>Work email</dt><dd>{info.email}</dd></div><div><dt>Employee ID</dt><dd>{info.employeeId}</dd></div></dl>
       <form onSubmit={submit}>

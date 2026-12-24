@@ -55,7 +55,7 @@ export function EmailLog() {
     {log && (log.messages.length ? <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Created</th><th>Email</th><th>To</th><th>Status</th><th>Actions</th></tr></thead><tbody>
       {log.messages.map((m) => <tr key={m.id}>
         <td>{ukDateTime(m.created_at)}</td>
-        <td>{m.subject}<small>{m.audience === "invite" ? "Invitation" : m.audience === "client" ? "Client" : "Employee"} · {m.event}{m.job_id ? " · " + m.job_id : ""}{m.audience !== "invite" ? " · Ref " + reference(m.id) : ""}</small></td>
+        <td>{m.subject}<small>{m.audience === "invite" ? (m.event === "activation" ? "Activation" : "Invitation") : m.audience === "client" ? "Client" : "Employee"} · {m.event}{m.job_id ? " · " + m.job_id : ""}{m.audience !== "invite" ? " · Ref " + reference(m.id) : ""}</small></td>
         <td>{m.recipient}</td>
         <td>{statusLabel[m.status] || m.status}<small>{m.sent_at ? "Sent " + ukDateTime(m.sent_at) : m.last_error || ""}{m.attempts > 1 ? ` · ${m.attempts} attempts` : ""}</small></td>
         <td><div className="row-actions">

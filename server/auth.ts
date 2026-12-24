@@ -177,15 +177,26 @@ export async function changeOwnPassword(db: D1Database, session: Session, input:
 
 /* ---------- Administrator account management ---------- */
 
+/**
+ * An existing account whose trial password was cancelled and whose employee has not chosen a password since. Every way of
+ * choosing one (activation link, emailed code, own change) sets password_changed_at, which ends this. Table alias: a.
+ */
+const PASSWORD_CANCELLED = "(a.activated_at IS NOT NULL AND a.password_cancelled_at IS NOT NULL AND a.password_cancelled_at > coalesce(a.password_changed_at, ''))";
+/** May receive an activation link: the above, not deactivated, with a sign-in email. */
+const NEEDS_ACTIVATION = `(a.active = 1 AND a.email IS NOT NULL AND ${PASSWORD_CANCELLED})`;
+
 export type AccountSummary = { id: string; username: string; email: string | null; employeeId: string; active: boolean; mustChangePassword: boolean; passwordChangedAt: string | null; createdAt: string; activeSessions: number;
-  /** Null while the employee has not yet set a password from an invitation. */activatedAt: string | null; lastSignInAt: string | null; invitedAt: string | null; /** Expiry of the current unused invitation link, if any. */invitationExpiresAt: string | null };
+  /** Null while the employee has not yet set a password from an invitation. */activatedAt: string | null; /** Sign-ins before the trial password was cancelled are not counted. */firstSignInAt: string | null; lastSignInAt: string | null; /** The trial password was cancelled and the employee has not chosen a password since. */passwordCancelled: boolean; invitedAt: string | null; /** Expiry of the current unused invitation link, if any. */invitationExpiresAt: string | null };
 export async function listAccounts(db: D1Database, config: AuthConfig, nowDate = new Date()): Promise<AccountSummary[]> {
   const now = nowDate.toISOString();
   const { results } = await db.prepare(`SELECT a.id, a.username, a.email, a.employee_id, a.active, a.must_change_password, a.password_changed_at, a.created_at, a.activated_at, a.last_sign_in_at, a.invited_at,
     (SELECT COUNT(*) FROM sessions s WHERE s.account_id = a.id AND ${LIVE_SESSION}) AS active_sessions,
-    (SELECT MAX(i.expires_at) FROM invitations i WHERE i.account_id = a.id AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?) AS invitation_expires_at
-    FROM accounts a ORDER BY a.username`).bind(now, idleCutoff(config, nowDate), now).all<{ id: string; username: string; email: string | null; employee_id: string; active: number; must_change_password: number; password_changed_at: string | null; created_at: string; activated_at: string | null; last_sign_in_at: string | null; invited_at: string | null; active_sessions: number; invitation_expires_at: string | null }>();
-  return results.map((r) => ({ id: r.id, username: r.username, email: r.email, employeeId: r.employee_id, active: !!r.active, mustChangePassword: !!r.must_change_password, passwordChangedAt: r.password_changed_at, createdAt: r.created_at, activeSessions: r.active_sessions, activatedAt: r.activated_at, lastSignInAt: r.last_sign_in_at, invitedAt: r.invited_at, invitationExpiresAt: r.invitation_expires_at }));
+    (SELECT MAX(i.expires_at) FROM invitations i WHERE i.account_id = a.id AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?) AS invitation_expires_at,
+    ${PASSWORD_CANCELLED} AS password_cancelled,
+    (SELECT MIN(s.created_at) FROM sessions s WHERE s.account_id = a.id AND s.created_at > coalesce(a.password_cancelled_at, '')) AS first_sign_in_at,
+    CASE WHEN a.last_sign_in_at > coalesce(a.password_cancelled_at, '') THEN a.last_sign_in_at END AS own_last_sign_in_at
+    FROM accounts a ORDER BY a.username`).bind(now, idleCutoff(config, nowDate), now).all<{ id: string; username: string; email: string | null; employee_id: string; active: number; must_change_password: number; password_changed_at: string | null; created_at: string; activated_at: string | null; last_sign_in_at: string | null; invited_at: string | null; active_sessions: number; invitation_expires_at: string | null; password_cancelled: number; first_sign_in_at: string | null; own_last_sign_in_at: string | null }>();
+  return results.map((r) => ({ id: r.id, username: r.username, email: r.email, employeeId: r.employee_id, active: !!r.active, mustChangePassword: !!r.must_change_password, passwordChangedAt: r.password_changed_at, createdAt: r.created_at, activeSessions: r.active_sessions, activatedAt: r.activated_at, lastSignInAt: r.own_last_sign_in_at, firstSignInAt: r.first_sign_in_at, passwordCancelled: !!r.password_cancelled, invitedAt: r.invited_at, invitationExpiresAt: r.invitation_expires_at }));
 }
 
 type Admin = { accountId: string; employeeId: string };
@@ -229,6 +240,8 @@ export async function setAccountEmail(db: D1Database, admin: Admin, accountId: s
   if (before.email === email) return { id: accountId, email };
   try { await db.prepare("UPDATE accounts SET email = ?, updated_at = ? WHERE id = ?").bind(email, at, accountId).run(); }
   catch (error) { throw uniqueFailure(error); }
+  // A link already sent to the old address must stop working, and must never write that address back.
+  await revokeInvitations(db, accountId, at);
   await audit(db, { ...admin, action: "account.email_changed", target: accountId, detail: { before: before.email, after: email } }, at);
   return { id: accountId, email };
 }
@@ -242,6 +255,7 @@ export async function resetAccountPassword(db: D1Database, admin: Admin, account
   await db.prepare("UPDATE accounts SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?").bind(await hashPassword(temporary), at, accountId).run();
   await db.prepare("DELETE FROM auth_throttle WHERE key IN (?, ?)").bind("account:" + account.id, "user:" + account.username).run();
   await revokeAccountSessions(db, accountId, "password_reset", undefined, at);
+  await revokeInvitations(db, accountId, at);
   await audit(db, { ...admin, action: "account.password_reset", target: accountId }, at);
   return { id: accountId, username: account.username, temporaryPassword: temporary };
 }
@@ -262,7 +276,7 @@ export async function revokeSessionsByAdmin(db: D1Database, admin: Admin, accoun
 
 /* ---------- Invitations ---------- */
 
-export const INVITATION_INVALID = "This invitation link is not valid any more: it was already used, it expired, or a newer invitation was sent. Ask your administrator to send a new invitation.";
+export const INVITATION_INVALID = "This link is not valid any more: it was already used, it expired, or a newer one was sent. If you have already chosen a password, sign in with it. Otherwise ask your administrator for a new link.";
 const revokeInvitations = (db: D1Database, accountId: string, at: string) => db.prepare("UPDATE invitations SET revoked_at = ? WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(at, accountId).run();
 
 export type InvitationInput = { employeeId: string; employeeName: string; email: unknown; /** Group sending: never replaces a link that still works. */onlyIfNone?: boolean };
@@ -315,41 +329,73 @@ export async function createInvitation(db: D1Database, admin: Admin, input: Invi
   ]);
   return { accountId: account!.id, employeeId: input.employeeId, email, token, expiresAt };
 }
+export const NOT_FOR_ACTIVATION = "This employee does not need an activation email: they already chose their own password, or the account is deactivated or has no email.";
+/** Group sending found a working activation link: nothing was created and nothing is sent. */
+export const ALREADY_SENT = "This employee already has a working activation link, so no second one was sent.";
+/**
+ * Prepares an activation link for an existing account whose trial password was cancelled (NEEDS_ACTIVATION), to the
+ * sign-in email saved on the account. Nothing about the account itself changes until the employee uses the link.
+ * `expectedEmail` is the address the Administrator saw: if it changed meanwhile, nothing is sent.
+ */
+export async function createActivation(db: D1Database, admin: Admin, input: { employeeId: string; expectedEmail: unknown; onlyIfNone?: boolean }, ttlHours: number, now = new Date()) {
+  const at = now.toISOString();
+  const account = await db.prepare(`SELECT a.id, a.email FROM accounts a WHERE a.employee_id = ? AND ${NEEDS_ACTIVATION}`).bind(input.employeeId).first<{ id: string; email: string }>();
+  if (!account) throw fail(409, NOT_FOR_ACTIVATION);
+  if (normalizeEmail(input.expectedEmail) !== account.email) throw fail(409, "The email address of this account has changed. Reload the page and check it before sending.");
+  if (input.onlyIfNone && await hasOpenInvitation(db, account.id, at)) throw fail(409, ALREADY_SENT);
+  const token = randomToken(), tokenHash = await sha256Hex(token), expiresAt = new Date(now.getTime() + ttlHours * 3_600_000).toISOString();
+  // One batch: a deliberate resend first withdraws the old link; a group send inserts only while no link works.
+  const insert = db.prepare(`INSERT INTO invitations (token_hash, account_id, email, created_at, created_by, expires_at) SELECT ?, a.id, a.email, ?, ?, ? FROM accounts a
+    WHERE a.id = ? AND a.email = ? AND ${NEEDS_ACTIVATION} AND NOT EXISTS (SELECT 1 FROM invitations i WHERE i.account_id = a.id AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?)`)
+    .bind(tokenHash, at, admin.employeeId, expiresAt, account.id, account.email, at);
+  const mark = db.prepare("UPDATE accounts SET invited_at = ?, updated_at = ? WHERE id = ? AND changes() = 1").bind(at, at, account.id);
+  const results = await db.batch(input.onlyIfNone ? [insert, mark] : [db.prepare("UPDATE invitations SET revoked_at = ? WHERE account_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(at, account.id), insert, mark]);
+  if (results.at(-2)!.meta.changes !== 1) throw fail(409, input.onlyIfNone ? ALREADY_SENT : NOT_FOR_ACTIVATION);
+  return { accountId: account.id, employeeId: input.employeeId, email: account.email, token, expiresAt };
+}
 /** Withdraws a link whose email could not be sent. */
 export async function cancelInvitation(db: D1Database, token: string, at = new Date().toISOString()) {
   await db.prepare("UPDATE invitations SET revoked_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(at, await sha256Hex(token)).run();
 }
 
-type OpenInvitation = { token_hash: string; account_id: string; email: string; expires_at: string; employee_id: string; username: string; active: number; activated_at: string | null };
+type OpenInvitation = { token_hash: string; account_id: string; email: string; expires_at: string; employee_id: string; username: string; /** 1 = activation of an existing account; 0 = invitation to a new one. */existing: number };
+/** A link works while its account still waits for it: never activated, or an existing account that needs activation at that address. */
+const LINK_USABLE = `(a.activated_at IS NULL OR (${NEEDS_ACTIVATION} AND a.email = i.email))`;
 async function openInvitation(db: D1Database, token: unknown, now: string): Promise<OpenInvitation | null> {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
-  return db.prepare(`SELECT i.token_hash, i.account_id, i.email, i.expires_at, a.employee_id, a.username, a.active, a.activated_at FROM invitations i JOIN accounts a ON a.id = i.account_id
-    WHERE i.token_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?`).bind(await sha256Hex(token), now).first<OpenInvitation>();
+  return db.prepare(`SELECT i.token_hash, i.account_id, i.email, i.expires_at, a.employee_id, a.username, a.activated_at IS NOT NULL AS existing FROM invitations i JOIN accounts a ON a.id = i.account_id
+    WHERE i.token_hash = ? AND ${LINK_USABLE} AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?`).bind(await sha256Hex(token), now).first<OpenInvitation>();
 }
 
 /** What the "set your password" page shows. Any unusable link gets the same answer. */
 export async function checkInvitation(db: D1Database, token: unknown, employeeActive: EmployeeCheck, now = new Date().toISOString()) {
   const invitation = await openInvitation(db, token, now);
-  if (!invitation || invitation.activated_at || !(await employeeActive(invitation.employee_id))) throw fail(410, INVITATION_INVALID);
-  return { employeeId: invitation.employee_id, email: invitation.email, expiresAt: invitation.expires_at };
+  if (!invitation || !(await employeeActive(invitation.employee_id))) throw fail(410, INVITATION_INVALID);
+  return { employeeId: invitation.employee_id, email: invitation.email, expiresAt: invitation.expires_at, existing: !!invitation.existing };
 }
 
 /** The employee sets their password from the link: the link is used up, the account becomes active and is signed in. */
 export async function acceptInvitation(db: D1Database, config: AuthConfig, input: { token: unknown; password: unknown; device?: string | null }, employeeActive: EmployeeCheck, nowDate = new Date()) {
   const at = nowDate.toISOString();
   const invitation = await openInvitation(db, input.token, at);
-  if (!invitation || invitation.activated_at || !(await employeeActive(invitation.employee_id))) throw fail(410, INVITATION_INVALID);
-  const problem = passwordProblem(input.password, invitation.employee_id);
+  if (!invitation || !(await employeeActive(invitation.employee_id))) throw fail(410, INVITATION_INVALID);
+  const problem = passwordProblem(input.password, invitation.employee_id) || passwordProblem(input.password, invitation.username);
   if (problem) throw fail(400, problem);
   const hash = await hashPassword(input.password as string);
-  // Marking the link used and activating the account happen together, and only once even if the form is sent twice.
+  // Marking the link used and setting the password happen together, and only once even if the form is sent twice. The
+  // account is checked in the same statement: a password chosen a moment ago with an emailed code is never replaced.
+  const mine = "EXISTS (SELECT 1 FROM accounts WHERE id = ? AND password_hash = ?)";
   const [used] = await db.batch([
-    db.prepare("UPDATE invitations SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?").bind(at, invitation.token_hash, at),
-    db.prepare("UPDATE accounts SET password_hash = ?, must_change_password = 0, active = 1, activated_at = ?, password_changed_at = ?, email = ?, updated_at = ? WHERE id = ? AND activated_at IS NULL AND changes() = 1").bind(hash, at, at, invitation.email, at, invitation.account_id),
+    db.prepare(`UPDATE invitations AS i SET used_at = ? WHERE i.token_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ? AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = i.account_id AND ${LINK_USABLE})`).bind(at, invitation.token_hash, at),
+    // An existing account keeps the date it was first activated, its employee, permissions, photo and history.
+    db.prepare("UPDATE accounts SET password_hash = ?, must_change_password = 0, active = 1, activated_at = coalesce(activated_at, ?), password_changed_at = ?, email = ?, updated_at = ? WHERE id = ? AND changes() = 1").bind(hash, at, at, invitation.email, at, invitation.account_id),
+    db.prepare(`UPDATE sessions SET revoked_at = ?, revoke_reason = 'activated' WHERE account_id = ? AND revoked_at IS NULL AND ${mine}`).bind(at, invitation.account_id, invitation.account_id, hash),
+    db.prepare(`DELETE FROM password_reset_codes WHERE account_id = ? AND ${mine}`).bind(invitation.account_id, invitation.account_id, hash),
+    db.prepare(`DELETE FROM auth_throttle WHERE key IN (?, ?) AND ${mine}`).bind("account:" + invitation.account_id, "user:" + invitation.username, invitation.account_id, hash),
   ]);
   if (used.meta.changes !== 1) throw fail(410, INVITATION_INVALID);
   await revokeInvitations(db, invitation.account_id, at);
-  await audit(db, { accountId: invitation.account_id, employeeId: invitation.employee_id, action: "account.activated", target: invitation.account_id }, at);
+  await audit(db, { accountId: invitation.account_id, employeeId: invitation.employee_id, action: "account.activated", target: invitation.account_id, detail: { existing: !!invitation.existing } }, at);
   const account = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(invitation.account_id).first<AccountRow>();
   return startSession(db, config, account!, nowDate, input.device);
 }

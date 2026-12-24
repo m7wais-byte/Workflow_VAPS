@@ -162,12 +162,14 @@ export async function deliver(env: Record<string, unknown>, db: D1Database, q: Q
  * Records an invitation result that did not go through deliver(): refused by the recipient list before an account or
  * link was created, or captured in test mode. The one-time link is never stored.
  */
-export async function recordInvitation(db: D1Database, q: { employeeId: string; recipient: string; subject: string; status: "blocked" | "sent"; error?: string }, at = new Date().toISOString()) {
-  await db.prepare(`INSERT INTO mail_outbox (id, dedupe_key, audience, event, employee_id, recipient, subject, status, attempts, last_error, created_at, sent_at, updated_at) VALUES (?, ?, 'invite', 'invitation', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(crypto.randomUUID(), `invite:${q.employeeId}:${crypto.randomUUID()}`, q.employeeId, q.recipient.trim().toLowerCase(), q.subject, q.status, q.status === "sent" ? 1 : 0, q.error ?? null, at, q.status === "sent" ? at : null, at).run();
+/** The two emails that carry a one-time link: a new employee's invitation, or the activation of an existing account. */
+export type LinkEvent = "invitation" | "activation";
+export async function recordInvitation(db: D1Database, q: { event: LinkEvent; employeeId: string; recipient: string; subject: string; status: "blocked" | "sent"; error?: string }, at = new Date().toISOString()) {
+  await db.prepare(`INSERT INTO mail_outbox (id, dedupe_key, audience, event, employee_id, recipient, subject, status, attempts, last_error, created_at, sent_at, updated_at) VALUES (?, ?, 'invite', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), `invite:${q.employeeId}:${crypto.randomUUID()}`, q.event, q.employeeId, q.recipient.trim().toLowerCase(), q.subject, q.status, q.status === "sent" ? 1 : 0, q.error ?? null, at, q.status === "sent" ? at : null, at).run();
 }
 export type InvitationResult = { employeeId: string; recipient: string; status: string; error: string | null; at: string };
-/** The latest invitation email of each employee, with its recorded outcome. */
+/** The latest invitation or activation email of each employee, with its recorded outcome. */
 export async function invitationResults(db: D1Database, employeeId?: string): Promise<InvitationResult[]> {
   const { results } = await db.prepare(`SELECT employee_id, recipient, status, last_error, created_at FROM mail_outbox m WHERE audience = 'invite' AND employee_id IS NOT NULL ${employeeId ? "AND employee_id = ?" : ""}
     AND rowid = (SELECT n.rowid FROM mail_outbox n WHERE n.audience = 'invite' AND n.employee_id = m.employee_id ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)`)
@@ -212,7 +214,7 @@ export function nextStep(row: Pick<OutboxRow, "audience" | "status" | "updated_a
 export async function retry(env: Record<string, unknown>, db: D1Database, id: string, at = new Date().toISOString(), sentItemsChecked = false, onConfirmed?: (row: OutboxRow) => Promise<void>) {
   const row = await db.prepare("SELECT * FROM mail_outbox WHERE id = ?").bind(id).first<OutboxRow>();
   if (!row) return null;
-  if (row.audience === "invite" || !row.html_body || !row.text_body) return { ...row, last_error: "Invitations are not stored; send a new invitation from Settings → Sign-in accounts." };
+  if (row.audience === "invite" || !row.html_body || !row.text_body) return { ...row, last_error: "Links are not stored; send a new invitation or activation email from Settings → Sign-in accounts." };
   // Outcome unknown: Microsoft may already have accepted it, so MA001 must first check the sender's Sent Items and
   // confirm it is not there (sentItemsChecked). A fresh "sending" row is still in progress and is left alone.
   const step = nextStep(row, at);

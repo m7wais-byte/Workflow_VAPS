@@ -12,7 +12,7 @@ const columns = (db, t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) =
 test('the journal lists every migration file in order, and 0003–0005 only add', () => {
   const journal = JSON.parse(fs.readFileSync('drizzle/meta/_journal.json', 'utf8')).entries.map((e) => e.tag + '.sql');
   assert.deepEqual(journal, files);
-  assert.deepEqual(files, ['0000_magenta_phalanx.sql', '0001_chubby_ben_urich.sql', '0002_flawless_vanisher.sql', '0003_employee_sign_in.sql', '0004_account_sign_in_email.sql', '0005_invitations.sql', '0006_onedrive_pilot.sql', '0007_mail_outbox.sql', '0008_password_reset_codes.sql', '0009_staff_photos.sql', '0010_session_device.sql']);
+  assert.deepEqual(files, ['0000_magenta_phalanx.sql', '0001_chubby_ben_urich.sql', '0002_flawless_vanisher.sql', '0003_employee_sign_in.sql', '0004_account_sign_in_email.sql', '0005_invitations.sql', '0006_onedrive_pilot.sql', '0007_mail_outbox.sql', '0008_password_reset_codes.sql', '0009_staff_photos.sql', '0010_session_device.sql', '0011_password_cancelled.sql']);
   for (const f of ['0003_employee_sign_in.sql', '0004_account_sign_in_email.sql']) assert.doesNotMatch(fs.readFileSync('drizzle/' + f, 'utf8'), /DROP|DELETE|UPDATE |RENAME/i, f + ': no destructive statements');
   // 0005 adds and back-fills activated_at for accounts that already had passwords; it removes nothing.
   assert.doesNotMatch(fs.readFileSync('drizzle/0005_invitations.sql', 'utf8'), /DROP|DELETE|RENAME/i);
@@ -72,4 +72,16 @@ test('upgrade to 0005: existing accounts count as activated, nothing else change
   apply(db, files.slice(5));
   assert.deepEqual(db.prepare('SELECT id, active, activated_at, invited_at, last_sign_in_at FROM accounts ORDER BY id').all().map((r) => ({ ...r })),
     [{ id: 'a1', active: 1, activated_at: '2026-11-02', invited_at: null, last_sign_in_at: null }, { id: 'a2', active: 1, activated_at: '2026-11-03', invited_at: null, last_sign_in_at: null }]);
+});
+
+test('upgrade to 0011: only accounts whose trial password was cancelled are marked, with the latest cancellation', () => {
+  const db = new DatabaseSync(':memory:'); apply(db, files.slice(0, 11));
+  for (const id of ['a1', 'a2', 'a3']) db.prepare("INSERT INTO accounts (id, username, employee_id, password_hash, created_at, updated_at) VALUES (?, ?, ?, 'h', 't', 't')").run(id, 'user-' + id, 'E-' + id);
+  const log = (at, action, id) => db.prepare("INSERT INTO audit_log (at, actor_id, action, record_type, record_id, detail) VALUES (?, 'MA001', ?, 'account', ?, '{}')").run(at, action, id);
+  log('2026-12-19', 'account.test_password_cancelled', 'a1'); log('2026-12-20', 'account.test_password_cancelled', 'a1'); log('2026-12-21', 'account.password_reset', 'a2');
+  const before = db.prepare('SELECT * FROM accounts ORDER BY id').all().map((r) => ({ ...r }));
+  apply(db, files.slice(11, 12));
+  const after = db.prepare('SELECT * FROM accounts ORDER BY id').all().map((r) => ({ ...r }));
+  assert.deepEqual(after.map((r) => r.password_cancelled_at), ['2026-12-20', null, null]);
+  assert.deepEqual(after.map(({ password_cancelled_at: _, ...r }) => r), before);
 });

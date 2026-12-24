@@ -86,6 +86,11 @@ export const accounts = sqliteTable("accounts", {
   /** Migration 0005: when the employee set their own password from an invitation (or the account existed before invitations). Null = invited, not yet active. */activatedAt: text("activated_at"),
   /** Migration 0005: last invitation sent. */invitedAt: text("invited_at"),
   /** Migration 0005: last successful sign-in. */lastSignInAt: text("last_sign_in_at"),
+  /**
+   * Migration 0011: when the trial password of this account was cancelled. Later than password_changed_at = the employee
+   * has not chosen a password since, so the account needs an activation link (server/auth.ts, NEEDS_ACTIVATION).
+   */
+  passwordCancelledAt: text("password_cancelled_at"),
 });
 
 /**

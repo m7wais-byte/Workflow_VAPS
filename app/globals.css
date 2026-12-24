@@ -4043,6 +4043,14 @@ button.wb-cell { cursor:pointer; } button.wb-cell:hover { background:rgba(11,136
 .account-settings .temp-password li { margin:4px 0; }
 .account-settings .temp-password li small { display:block; color:#4f6772; overflow-wrap:anywhere; }
 .account-settings td input[type="checkbox"] { width:18px; height:18px; }
+.activation-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin:0 0 14px; }
+.activation-counts div { padding:10px 12px; border:1px solid #d7e4e8; border-radius:8px; background:#f8fbfc; }
+.activation-counts dt { font-size:.75rem; color:#4f6772; }
+.activation-counts dd { margin:2px 0 0; font-size:1.25rem; font-weight:600; color:var(--navy); }
+.activation-state { font-weight:600; }
+.activation-state.is-activated { color:#0b6b5d; }
+.activation-state.is-failed, .activation-state.is-blocked, .activation-state.is-expired { color:#a3341f; }
+.activation-state.is-unconfirmed, .activation-state.is-interrupted { color:#8a5a06; }
 .session-list ul { list-style:none; margin:0 0 10px; padding:0; }
 .session-list li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid #e1e9ea; }
 .session-list small { display:block; margin-top:2px; color:#4f6772; }
