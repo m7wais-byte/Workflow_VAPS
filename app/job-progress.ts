@@ -14,7 +14,7 @@ import type { JobRecord } from './page';
 import type { Responsibilities } from './authorization';
 import { storedResponsibilities } from './authorization';
 import { jobFlow, activityStep, type FlowState, type FlowStep, type JobFlow } from './job-flow';
-import { issuedByRecord, revisionForCorrection, operationsFor, isDraft, legacyDispatch, unplannedValidation, interimReport, phase2Undecided, latest, finalIssued, type ActivityRecord, type Stream, type WorkState } from './operations-model';
+import { closingStep, issuedByRecord, revisionForCorrection, operationsFor, isDraft, legacyDispatch, unplannedValidation, interimReport, phase2Undecided, latest, finalIssued, type ActivityRecord, type Stream, type WorkState } from './operations-model';
 import { durationOf, dayConvention, type ScheduleEstimate } from './schedule-estimate';
 import { ukDate } from "./uk-format";
 
@@ -43,6 +43,8 @@ export type ProgressView = {
   stages: ProgressStage[]; rows: ProgressRow[]; currentStage: string; now: string; next: string; sentence: string;
   done: number; total: number; expected: ExpectedCompletion; lastUpdate?: string; scopeConfirmed: boolean; overdue: number;
   convention: typeof dayConvention; closed: boolean; draft: boolean; legacy: boolean; notes: string[];
+  /** Internal view only: the work is finished and the final close is still to come (operations-model.ts closingStep). */
+  followUp?: boolean;
 };
 
 /** Many parts → one status: completed when all are; not started when none has started; under review when everything left is in review. */
@@ -274,14 +276,18 @@ export function jobProgressView(job: JobRecord, opts: Options): ProgressView {
   // The work is finished, but the samples are kept until the client approves the final report and instructs disposal.
   const awaitingClient = closed && rows.some((r) => r.group === 'client' && r.status !== 'completed');
   const toIssue = awaitingClient && pendingIssue; // staff view only: the client view is not closed until the report is issued
-  const now = toIssue ? 'Final report approved internally · to be issued to the client' : awaitingClient ? 'Final report issued · waiting for client approval and the sample disposal instruction' : closed ? 'All planned work is completed' : draft ? 'Job details are being prepared' : live.length ? describeNow(live) : 'Waiting for the next activity to start';
+  // Cylinder steps are internal: the client view never mentions them.
+  const step = client || !closed || awaitingClient ? undefined : closingStep(job);
+  const cylinderNote = step === 'release' ? 'Client approved · cylinders to be released' : step === 'cylinders' ? 'Client approved · cylinders being redressed before the final close' : '';
+  const followUp = !client && closed && !!closingStep(job);
+  const now = cylinderNote ? cylinderNote : toIssue ? 'Final report approved internally · to be issued to the client' : awaitingClient ? 'Final report issued · waiting for client approval and the sample disposal instruction' : closed ? 'All planned work is completed' : draft ? 'Job details are being prepared' : live.length ? describeNow(live) : 'Waiting for the next activity to start';
   const nextRow = rows.filter((r) => r.status === 'not-started').sort((a, b) => (a.schedule?.start || '9999').localeCompare(b.schedule?.start || '9999') || rows.indexOf(a) - rows.indexOf(b))[0];
-  const next = toIssue ? 'Issue of the final report to the client' : awaitingClient ? 'Sample disposal after client approval' : closed ? 'No further work planned' : nextRow ? nextRow.label + (nextRow.schedule?.start ? ` · planned start ${fmt(nextRow.schedule.start)}` : '')
+  const next = cylinderNote ? 'Final close after the cylinders are redressed' : toIssue ? 'Issue of the final report to the client' : awaitingClient ? 'Sample disposal after client approval' : closed ? 'No further work planned' : nextRow ? nextRow.label + (nextRow.schedule?.start ? ` · planned start ${fmt(nextRow.schedule.start)}` : '')
     : stages.find((s) => s.status === 'not-started')?.label || (stages.find((s) => s.id === 'lab')?.planned ? 'Confirmation of the laboratory scope' : 'Completion of the work in progress');
   return {
     audience, jobId: job.jobNumber || job.id, client: job.clientName, location: jobLocation(job), sampling: samplingLabel(job) || undefined,
     info: { field: job.fieldArea || undefined, well: (job.wells?.filter(Boolean).join(', ') || job.well) || undefined, samples: job.samples?.length || Number(job.requestedSampleCount) || undefined, jobDate: validDay(job.dateReceived), dueDate: validDay(job.dueDate) },
-    stages, rows, currentStage: toIssue ? 'Final report' : awaitingClient ? 'Client approval' : closed ? 'Completed' : current?.label || 'Not started', now, next, sentence: sentenceFor(stages, rows, expected, closed, draft, modern ? issuedOn : expected.date) + (toIssue ? ' The final report is approved internally and will be issued to the client.' : awaitingClient ? ' Waiting for client approval of the final report and the sample disposal instruction.' : ''),
+    stages, rows, currentStage: cylinderNote ? 'Follow-up' : toIssue ? 'Final report' : awaitingClient ? 'Client approval' : closed ? 'Completed' : current?.label || 'Not started', now, next, sentence: sentenceFor(stages, rows, expected, closed, draft, modern ? issuedOn : expected.date) + (toIssue ? ' The final report is approved internally and will be issued to the client.' : awaitingClient ? ' Waiting for client approval of the final report and the sample disposal instruction.' : cylinderNote ? ' The job stays in follow-up until its cylinders are redressed and the final close is recorded.' : ''), ...(followUp ? { followUp } : {}),
     done, total: counted.length, expected, lastUpdate: lastProgressUpdate(job), scopeConfirmed: !!o.scopeConfirmedAt, overdue: rows.filter((r) => r.overdue).length,
     convention: dayConvention, closed, draft, legacy: !modern, notes,
   };

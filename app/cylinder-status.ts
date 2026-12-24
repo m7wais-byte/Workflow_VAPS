@@ -92,6 +92,19 @@ export function cylinderStatuses(jobs: CylinderJob[], records: CylinderStatusMap
   };
 }
 
+/**
+ * Cylinders of a released job that nobody has finished redressing: no Ready, Under maintenance or Damaged entry in the
+ * register since the release. Read from the register history, so a later check or a new job never reopens this one.
+ */
+export function cylindersToRedress(job: CylinderJob, records: CylinderStatusMap): string[] {
+  const since = job.operations?.cylindersReleased?.at;
+  if (!since) return jobCylinders(job);
+  return jobCylinders(job).filter((serial) => {
+    const record = records[key(serial)] || records[serial];
+    return !(record ? [...(record.history || []), record] : []).some((e) => e.at >= since && ['ready', 'maintenance', 'damaged'].includes(e.state));
+  });
+}
+
 /** Whether a cylinder may be chosen for a sample: Ready and not used by any job, already this sample's own cylinder, or a backup cylinder of this job. */
 export function selectable(status: EffectiveStatus, jobId: string, sampleId: string) {
   if (status.state === 'ready') return true;

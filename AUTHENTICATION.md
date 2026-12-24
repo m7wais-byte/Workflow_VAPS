@@ -44,6 +44,10 @@ This branch (`claude/integration-auth-data-layer`) combines the employee sign-in
 - Only a label such as "Chrome on Windows" is stored for the device (`sessions.device`, migration 0010), not the full browser header or the address. Sessions from before that migration show "Unknown device". The last activity is updated at most every 5 minutes.
 - The session count and the lists use the same rule as sign-in checks: ended, expired and idle sessions are left out.
 - When a session ends, the next request returns the employee to the sign-in page with the reason.
+- **Warning before the end (owner decision, 22 Dec).** Five minutes before a session ends, a note appears in the corner with the time left (`app/session-warning.tsx`).
+  - Idle limit: *Stay signed in* counts as activity (`POST /api/auth/session`). Work in another tab counts too, and the note then closes by itself.
+  - Maximum length: it cannot be extended, so the note asks the employee to save, and *Save and sign out* sends waiting edits first.
+  - The page asks `GET /api/auth/session?check=1` for the time left. That request never counts as activity, so an open page does not keep a session alive.
 
 ### Attack protection
 - **Guessing:** 5 failed attempts per username (or 30 per client address) in 15 minutes pause sign-in for 15 minutes. Unknown, wrong, inactive and paused all return the same message and similar timing.

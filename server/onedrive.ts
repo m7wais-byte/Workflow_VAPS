@@ -365,7 +365,7 @@ export async function syncJob(env: Record<string, unknown>, db: D1Database, buck
 }
 
 /** Commands that close a job for good. Earlier steps never wait for OneDrive (owner decision, 21 Dec). */
-const closingCommands: Command["type"][] = ["client-disposal", "correction-close"];
+const closingCommands: Command["type"][] = ["client-disposal", "final-close", "correction-close"];
 
 /** Every file the job record holds, all versions included, with the purpose that decides its folder. An upload that was never attached is not one of them, nor is a test marked done without a file ("checked in place"). */
 function attachedFiles(job: JobRecord) {

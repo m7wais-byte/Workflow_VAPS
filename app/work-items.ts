@@ -1,11 +1,11 @@
 import type { JobRecord } from './page';
-import { openCorrection, managesCorrections, operationComplete, DATA_REVIEW_NEXT, dataReviewers, phase2Undecided, phase2Ready, samplingWorkers, samplingStarted, jobFinished, issuePending, jobCylinderSerials, operationsFor, samplingStatus, latestData, latest, labStatus, isDraft, canSeeDraft, samplingTeam, samplingApproved, finalReady, testsAwaitingQcApproval, assignmentEngineers, actorRoles, hasAccess, streamLead, additionalWorkPending, unplannedValidation, type Actor, type ActivityRecord, type Stream } from './operations-model';
+import { closingStep, openCorrection, managesCorrections, operationComplete, DATA_REVIEW_NEXT, dataReviewers, phase2Undecided, phase2Ready, samplingWorkers, samplingStarted, jobFinished, issuePending, jobCylinderSerials, operationsFor, samplingStatus, latestData, latest, labStatus, isDraft, canSeeDraft, samplingTeam, samplingApproved, finalReady, testsAwaitingQcApproval, assignmentEngineers, actorRoles, hasAccess, streamLead, additionalWorkPending, unplannedValidation, type Actor, type ActivityRecord, type Stream } from './operations-model';
 import { containerLabel } from './sample-container';
 import { addDays as addDaysIso } from './local-date';
 import { administratorId, type Responsibilities } from './authorization';
 import { teamName } from './team-name';
 import { legacyPlan, rowSummary } from './sampling-plan';
-import { readCylinderStatus, cylinderStatuses } from './cylinder-status';
+import { readCylinderStatus, cylindersToRedress } from './cylinder-status';
 import { ukDate } from './uk-format';
 
 /**
@@ -97,7 +97,7 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
   const wait = (i: WaitingItem) => { if (!waiting.has(i.key)) waiting.set(i.key, i); };
   const block = (key: BlockedItem['setting'], what: string, job: JobRecord) => { const b = blocked.get(key) || { key, setting: key, what, jobs: [] }; if (!b.jobs.includes(job.jobNumber)) b.jobs.push(job.jobNumber); blocked.set(key, b); };
   // Cylinder status register (browser storage); jobs decide In use / Returned.
-  const cylStatus = cylinderStatuses(jobs, readCylinderStatus());
+  const cylinderRecords = readCylinderStatus();
   for (const job of jobs) {
     if (!canSeeDraft(job, actor)) continue;
     current = job;
@@ -233,8 +233,14 @@ export function workItems(jobs: JobRecord[], actor: Actor, today: string) {
     else if (jobFinished(job) && !!job.operations && !o.cylindersReleased && !o.clientDisposal && hasAccess(actor, 'createJob') && clientOwner) wait({ ...base, key: `w-client:${job.id}`, label: 'Waiting for the client to approve the final report and instruct disposal', what: serials.length ? `Final report issued · ${serials.length} cylinder${serials.length === 1 ? '' : 's'} still held` : 'Final report issued · samples kept', waitingOn: 'Client', open: { tab: 'overview' } });
     if (serials.length && jobFinished(job) && !o.cylindersReleased && !!o.clientDisposal && hasAccess(actor, 'createJob') && clientOwner) add({ ...base, area: 'Sampling', role: roles.clientApproval ? 'Client approval' : 'Job coordinator', button: 'Release cylinders', key: `cyl-release:${job.id}`, kind: 'task', action: `Job finished: assign a sampling employee to release and redress ${serials.length} cylinder${serials.length === 1 ? '' : 's'}`, status: 'Client approved · disposal instructed', events: [], open: { tab: 'overview' } });
     if (o.cylindersReleased && (o.cylindersReleased.assignee ? o.cylindersReleased.assignee === me : team.includes(me))) {
-      const waiting = serials.filter((x) => { const s = cylStatus(x).state; return s === 'returned' || s === 'checking'; });
+      const waiting = o.finalClose ? [] : cylindersToRedress(job, cylinderRecords);
       if (waiting.length) add({ ...base, area: 'Sampling', role: o.cylindersReleased.assignee ? 'Cylinder release and redress' : me === lead ? 'Accountable sampling employee' : 'Backup sampling employee', button: 'Open cylinders', key: `cyl-clean:${job.id}`, kind: 'task', action: `Release and redress ${waiting.length} cylinder${waiting.length === 1 ? '' : 's'}: ${waiting.join(', ')}`, status: 'Returned · needs redress', from: o.cylindersReleased.by, fromLabel: 'Assigned by', events: [], open: { tab: 'cylinders' } });
+    }
+    // Final close of a job with cylinders: the coordinator records it once every cylinder is redressed.
+    if (closingStep(job) === 'cylinders' && !openCorrection(job) && hasAccess(actor, 'createJob') && clientOwner) {
+      const left = cylindersToRedress(job, cylinderRecords);
+      if (left.length) wait({ ...base, key: `w-redress:${job.id}`, label: 'In follow-up until the cylinders are redressed', what: `${left.length} cylinder${left.length === 1 ? '' : 's'} to redress`, waitingOn: 'Sampling', open: { tab: 'overview' } });
+      else add({ ...base, area: 'Sampling', role: roles.clientApproval ? 'Client approval' : 'Job coordinator', button: 'Close the job', key: `final-close:${job.id}`, kind: 'task', action: 'Record the final close of the job', status: 'Cylinders redressed', events: [], open: { tab: 'overview' } });
     }
     // Laboratory heads-up while the job is in sampling: general job details only, because the laboratory scope is chosen after the sampling report is approved.
     const labDuty = ([roles.scopeSelector, roles.pvtTeamLead, roles.chemicalTeamLead] as (string | undefined)[]).includes(me);

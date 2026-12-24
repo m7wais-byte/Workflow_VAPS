@@ -94,3 +94,73 @@ test('partial checks save as Checks in progress, keep the ticks and stay blocked
   assert.equal(records['2829a'].history.at(-1).fromJob, 'J1', 'the job reference carries through the in-progress step');
   assert.deepEqual(pendingChecks({ emptied: true, cleaned: true, calibrated: true, pressureTested: true }), [], 'older records with "calibrated" count as Certified');
 });
+
+test('final close: a job with cylinders stays in follow-up until they are redressed; one without closes with the client approval', async () => {
+  const store = new Map(); globalThis.window = { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) } }; globalThis.localStorage = window.localStorage;
+  const { applyOperation, closingStep } = await bundle('app/operations-model.ts');
+  const { jobFlow, flowOverdue } = await bundle('app/job-flow.ts');
+  const { jobProgressView } = await bundle('app/job-progress.ts');
+  const { workItems } = await bundle('app/work-items.ts');
+  const { initialDirectory } = await bundle('app/employee-directory.ts');
+  const { defaultAuthorization, defaultResponsibilities } = await bundle('app/authorization.ts');
+  const employees = initialDirectory().employees, roles = { ...defaultResponsibilities, clientApproval: 'SALIM' };
+  const actor = (id) => ({ id, employees, roles, policy: defaultAuthorization(employees.map((e) => e.id)) });
+  const at = '2026-11-20T08:00:00.000Z', approved = { version: 1, status: 'Approved', text: 'R', preparedBy: 'SHEREIQI', preparedAt: at, checker: '', approvedBy: 'WILFRED', approvedAt: at, comments: '', snapshot: '' };
+  const finished = (samples) => ({ id: 'OM-P-26-091', jobNumber: 'OM-P-26-091', clientName: 'P', clientCode: 'P', status: 'Completed', dueDate: '2026-11-01', stages: [], events: [], samples, operations: { version: 1, revision: 1, originalRequest: [], scope: [], conditions: {}, additions: [], history: [], dispatchedAt: at, dispatchedBy: 'SALIM', scopeConfirmedAt: at,
+    samplingReports: [approved], finalReports: [{ ...approved }],
+    activities: [{ id: 'a1', scopeId: 's1', sampleId: '1.01', title: 'GC', stream: 'Chemical', owner: 'NASSER', start: '', due: '', conditions: '', notes: '', status: 'Completed', required: true, files: [{ version: 1, status: 'Available', submittedBy: 'NASSER', submittedAt: at, comments: '' }] }] } });
+  const run = (job, command, who = 'SALIM', now = '2026-11-21T08:00:00.000Z') => applyOperation(job, command, actor(who), now);
+  const status = (job) => { const f = jobFlow(job, roles, employees); return [f.status, f.current, f.closed, flowOverdue(job, f, '2026-11-25')]; };
+  const steel = { id: '1.01', bottleSerial: '812888' }, glass = { id: '1.01', bottleSerial: 'G-1', containerType: 'Glass container' };
+
+  let j = finished([steel]);
+  assert.equal(closingStep(j), 'issue'); assert.deepEqual(status(j), ['In follow-up', 'Follow-up', true, false], 'follow-up is not overdue work');
+  assert.throws(() => run({ ...j, operations: { ...j.operations, clientDisposal: { by: 'SALIM', at: '2026-11-19T08:00:00.000Z' } } }, { type: 'release-cylinders', assignee: 'MOHSIN' }), /Record first that the final report was issued/, 'an unissued revision is never marked issued by the release');
+  j = run(j, { type: 'report-issue' }); assert.equal(closingStep(j), 'client');
+
+  // No cylinders (a glass container only): no extra step.
+  const g = run(run(finished([glass]), { type: 'report-issue' }), { type: 'client-disposal' });
+  assert.equal(closingStep(g), undefined); assert.deepEqual(status(g), ['Completed', 'Completed', true, false]);
+  assert.throws(() => run(g, { type: 'final-close' }), /needs no separate final close/);
+
+  j = run(j, { type: 'client-disposal' }); assert.equal(closingStep(j), 'release');
+  assert.throws(() => run(j, { type: 'final-close' }), /not ready to close.*Release of the cylinders/);
+  j = run(j, { type: 'release-cylinders', assignee: 'MOHSIN' });
+  assert.equal(closingStep(j), 'cylinders'); assert.equal(status(j)[0], 'In follow-up'); assert.equal(j.status, 'Completed');
+  const view = (audience) => jobProgressView(j, { roles, employees, today: '2026-11-25', ...(audience ? { audience } : {}) });
+  assert.equal(view().followUp, true); assert.match(view().now, /cylinders being redressed/);
+  assert.equal(view('client').followUp, undefined); assert.doesNotMatch(JSON.stringify(view('client')), /redress|follow-up/i, 'internal steps stay internal');
+
+  // The summary shared with the client reads the same flow: it must stay as it was.
+  const { jobSummary } = await bundle('app/job-workflow-model.ts');
+  const beforeRelease = structuredClone(j); delete beforeRelease.operations.cylindersReleased; beforeRelease.events = []; assert.equal(closingStep(beforeRelease), 'release');
+  for (const job of [beforeRelease, j]) {
+    const s = jobSummary(job);
+    assert.deepEqual([s.status, s.current], ['Completed', 'Completed']); assert.match(s.next, /No further steps/);
+    assert.doesNotMatch(JSON.stringify(s), /follow-up|redress|final close/i);
+  }
+
+  const key = 'vaps-cylinder-status-v1', save = (records) => store.set(key, JSON.stringify(records));
+  const entry = (state, when) => ({ state, by: 'MOHSIN', at: when, checks: all, note: 'n' });
+  const item = () => workItems([j], actor('SALIM'), '2026-11-25');
+  // Ready before the release does not count, nor do half-finished checks.
+  save({ 812888: { ...entry('ready', '2026-11-01T08:00:00.000Z'), history: [entry('ready', '2026-11-01T08:00:00.000Z')] } });
+  assert.throws(() => run(j, { type: 'final-close' }), /stays in follow-up until its cylinders are redressed. Still to do: 812888/);
+  save({ 812888: { ...entry('checking', '2026-11-22T08:00:00.000Z'), history: [entry('checking', '2026-11-22T08:00:00.000Z')] } });
+  assert.throws(() => run(j, { type: 'final-close' }), /Still to do: 812888/);
+  assert.equal(item().actions.length, 0); assert.equal(item().waiting.filter((w) => /redressed/.test(w.label)).length, 1);
+  assert.equal(workItems([j], actor('MOHSIN'), '2026-11-25').actions.length, 1);
+  // Damaged ends the redress too; a later re-check does not reopen the job.
+  const history = [entry('damaged', '2026-11-22T09:00:00.000Z'), entry('checking', '2026-11-23T09:00:00.000Z')];
+  save({ 812888: { ...history[1], history } });
+  assert.deepEqual(item().actions.map((a) => a.button), ['Close the job']); assert.equal(workItems([j], actor('MOHSIN'), '2026-11-25').actions.length, 0);
+  assert.throws(() => run(j, { type: 'final-close' }, 'NASSER'), /Only the job coordinator/);
+  assert.throws(() => run({ ...j, operations: { ...j.operations, corrections: [{ id: 'COR-1', status: 'Open', testIds: [] }] } }, { type: 'final-close' }), /Close the open correction first/);
+  const done = run(j, { type: 'final-close', note: 'Shelf B' }, 'SALIM', '2026-11-24T08:00:00.000Z');
+  assert.equal(closingStep(done), undefined); assert.deepEqual(status(done), ['Completed', 'Completed', true, false]);
+  assert.equal(done.operations.finalClose.by, 'SALIM'); assert.match(done.events.at(-1).description, /Job finally closed.*Shelf B/); assert.equal(done.status, 'Completed');
+  assert.throws(() => run(done, { type: 'final-close' }), /already recorded/);
+  // Released before the client approval was a step: already closed, nothing new to do.
+  const old = finished([steel]); old.operations.cylindersReleased = { by: 'SALIM', at: '2026-11-21T08:00:00.000Z' };
+  assert.equal(closingStep(old), undefined); assert.equal(status(old)[0], 'Completed');
+});

@@ -17,14 +17,14 @@ type ClientBrand = { code: string; name: string; shortName: string; logo?: strin
 
 export type DashboardJob = { job: JobRecord; flow: JobFlow };
 const location = (j: JobRecord) => [j.fieldArea, j.wellMode === 'multiple' ? (j.wells || []).filter(Boolean).join(', ') : j.well, j.facility || j.rigInstallation].filter(Boolean).join(' · ');
-type StatusFilter = '' | 'attention' | 'overdue' | 'in-progress' | 'additional';
+type StatusFilter = '' | 'follow-up' | 'attention' | 'overdue' | 'in-progress' | 'additional';
 
 export function CompanyDashboard({ jobs, today, canActivity, onActivity, name, clients: clientMaster = [] }: { jobs: DashboardJob[]; today: string; canActivity: boolean; onActivity: () => void; name: (id?: string) => string; clients?: ClientBrand[] }) {
   const [tab, setTab] = useState<'jobs' | 'weekly' | 'client'>('jobs');
   const [search, setSearch] = useState(''), [client, setClient] = useState(''), [stage, setStage] = useState(''), [status, setStatus] = useState<StatusFilter>(''), [completed, setCompleted] = useState(false);
-  const base = useMemo(() => jobs.filter((r) => !r.flow.draft && (completed || !r.flow.closed)), [jobs, completed]);
+  const base = useMemo(() => jobs.filter((r) => !r.flow.draft && (completed || !r.flow.closed || !!r.flow.followUp)), [jobs, completed]);
   const clients = [...new Set(base.map((r) => r.job.clientName))].sort();
-  const stages = ['Sampling', 'Sample transfer', 'Laboratory', 'Final report', 'Completed'].filter((s) => base.some((r) => r.flow.current.split(' + ').includes(s)));
+  const stages = ['Sampling', 'Sample transfer', 'Laboratory', 'Final report', 'Follow-up', 'Completed'].filter((s) => base.some((r) => r.flow.current.split(' + ').includes(s)));
   const term = search.trim().toLowerCase();
   const rows = base.filter((r) => {
     const overdue = flowOverdue(r.job, r.flow, today);
@@ -33,10 +33,11 @@ export function CompanyDashboard({ jobs, today, canActivity, onActivity, name, c
     if (status === 'attention' && !(r.flow.correction || r.flow.blocked)) return false;
     if (status === 'overdue' && !overdue) return false;
     if (status === 'in-progress' && (r.flow.correction || r.flow.blocked || r.flow.closed)) return false;
+    if (status === 'follow-up' && !r.flow.followUp) return false;
     if (status === 'additional' && !r.flow.additionalWork) return false;
     return !term || [r.job.jobNumber, r.job.clientName, location(r.job), r.flow.current, r.flow.status, ...r.flow.responsible].join(' ').toLowerCase().includes(term);
   }).sort((a, b) => Number(b.flow.correction || b.flow.blocked) - Number(a.flow.correction || a.flow.blocked) || Number(flowOverdue(b.job, b.flow, today)) - Number(flowOverdue(a.job, a.flow, today)) || (a.job.dueDate || '9999').localeCompare(b.job.dueDate || '9999') || a.job.jobNumber.localeCompare(b.job.jobNumber));
-  const active = jobs.filter((r) => !r.flow.draft && !r.flow.closed);
+  const active = jobs.filter((r) => !r.flow.draft && (!r.flow.closed || !!r.flow.followUp));
   const counts = { active: active.length, attention: active.filter((r) => r.flow.correction || r.flow.blocked).length, overdue: active.filter((r) => flowOverdue(r.job, r.flow, today)).length };
   const filtered = !!(term || client || stage || status);
   const reset = () => { setSearch(''); setClient(''); setStage(''); setStatus(''); };
@@ -56,7 +57,7 @@ export function CompanyDashboard({ jobs, today, canActivity, onActivity, name, c
         <label className="search-field"><Search size={16} aria-hidden /><span className="sr-only">Search jobs</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Job ID, client, field or well" /></label>
         <label className="select-field"><span>Client</span><select value={client} onChange={(e) => setClient(e.target.value)}><option value="">All clients</option>{clients.map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="select-field"><span>Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)}><option value="">All stages</option>{stages.map((s) => <option key={s}>{s}</option>)}</select></label>
-        <label className="select-field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}><option value="">All statuses</option><option value="in-progress">In progress</option><option value="attention">Needs attention</option><option value="overdue">Overdue</option><option value="additional">Additional work</option></select></label>
+        <label className="select-field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}><option value="">All statuses</option><option value="in-progress">In progress</option><option value="attention">Needs attention</option><option value="overdue">Overdue</option><option value="follow-up">In follow-up</option><option value="additional">Additional work</option></select></label>
         <label className="check-field"><input type="checkbox" checked={completed} onChange={(e) => setCompleted(e.target.checked)} />Include completed</label>
       </div>
       {rows.length > 0 ? <table className="dash-table">
