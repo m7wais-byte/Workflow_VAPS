@@ -124,7 +124,23 @@ Where that document says "Sites panel", use *Worker → Settings → Variables a
   - A rollback restores the **code only**. Database migrations only move forward.
   - They are additive, so older code keeps working with the newer tables.
 
-## 4. Backups (completed in the domain and rollout step)
+## 4. Backups
+- **Automatic, every night** (`server/backup.ts`, started by the Cron Trigger in `vite.config.ts` at 02:00 Oman time, and again at 03:00 only if the first run failed). It writes to the `Backups` folder next to the job folders, in the OneDrive that MA001 connected:
+
+  | Folder | Holds | Kept |
+  |---|---|---|
+  | `Backups/daily/<yyyy-mm-dd>` | the database as SQL files, and `manifest.json` with every row count and checksum | 60 days |
+  | `Backups/monthly/<yyyy-mm>` | the first backup of the month | 12 months |
+  | `Backups/files` | every uploaded file, copied once under its file ID | not removed automatically |
+
+  - A folder without `manifest.json` is an unfinished backup.
+  - **Result:** *Settings → Sign-in accounts → Backups* (MA001) shows the last complete backup and any failure, and has **Back up now**. If both runs of a night fail, MA001 gets an email (when MA001's account has one and email is on).
+  - **Needs:** OneDrive configured and connected (ONEDRIVE-PILOT.md). While it is disconnected no backup is made.
+  - **Private:** the backups hold every record, password hashes and staff photos. Anyone who can open the parent folder in OneDrive can open them: check who it is shared with, and restrict `Backups` to the administrators.
+  - **Not included:** sessions, password codes, sign-in counters and the OneDrive token. After a restore everyone signs in again and MA001 reconnects OneDrive. Settings and secrets of the Worker are not in the backup either.
+  - **Restoring:** download `Backups/daily/<day>` and `Backups/files`, keeping the folders as they are. Then run `node scripts/backup/restore.mjs --remote --db <new empty db> --bucket <bucket> --in Backups/daily/<day>`.
+  - **Restore test:** every 3 months, into a new empty database and bucket.
+- **Before a deploy**, make a separate copy with the script below.
 - **Database restore:** D1 Time Travel is always on and keeps **30 days** on Workers Paid.
   - Restore with `npx wrangler d1 time-travel restore vaps-test-db --timestamp=<unix seconds>`.
   - The restore overwrites the database in place and prints a bookmark that undoes it.
@@ -135,6 +151,5 @@ Where that document says "Sites panel", use *Worker → Settings → Variables a
   node scripts/backup/backup.mjs --remote --db vaps-test-db --bucket vaps-test-files
   ```
   - **Restoring:** `scripts/backup/restore.mjs` writes only into a new, **empty** D1 database (create one with `npx wrangler d1 create <name>`) and a bucket. It then checks the row counts and every file.
-  - **Status:** the backup/restore drill has passed locally in Docker (DOCKER.md). It has not yet been run against Cloudflare.
-  - **Still to decide (VAPS):** where backups are kept, how often they run, and for how long.
+  - **Status:** the drill passes locally, for both kinds of backup. It has not yet been run into a new Cloudflare database.
 - **Custom domain:** staff use `central.vapsgateway.com` (see *Staff address* above). An address on `visionaps.com` is postponed. That zone stays at GoDaddy with the Microsoft 365 email records, so it would need Cloudflare for SaaS on `vapsgateway.com` and a CNAME record at GoDaddy.

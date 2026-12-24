@@ -14,6 +14,7 @@ import { api } from "./workspace-sync";
 import { appStorage } from "./app-storage";
 import { accessRole, accessRoleLabels, accessRolesKey, storedSuperUsers } from "./authorization";
 import { ukDateTime } from "./uk-format";
+import { BackupPanel } from "./backup-panel";
 import { EmailLog } from "./email-log";
 import { SessionList } from "./session-list";
 import { ActivationPanel } from "./activation-panel";
@@ -147,5 +148,5 @@ export function AccountSettings({ employees, meAccountId, positionOf, isAdminist
       </tr>{a && showSessions === a.id && <tr className="session-row"><td colSpan={columns}><SessionList key={a.id} accountId={a.id} who={e.name} onChanged={() => void reload()} /></td></tr>}</Fragment>; })}
     </tbody></table></div>}
   </section>
-  {isAdministrator && <EmailLog />}</>;
+  {isAdministrator && <><EmailLog /><BackupPanel /></>}</>;
 }

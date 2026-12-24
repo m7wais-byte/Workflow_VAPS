@@ -1,10 +1,12 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { scheduledBackup } from "../server/backup";
 
 interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  FILES?: R2Bucket;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -41,6 +43,11 @@ const worker = {
     }
 
     return handler.fetch(request, env, ctx);
+  },
+
+  /** Cron Trigger (vite.config.ts): the daily backup. */
+  async scheduled(controller: { scheduledTime: number }, env: Env): Promise<void> {
+    await scheduledBackup(env as unknown as Parameters<typeof scheduledBackup>[0], new Date(controller.scheduledTime));
   },
 };
 

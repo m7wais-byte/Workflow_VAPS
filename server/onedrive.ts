@@ -53,7 +53,7 @@ export function oneDriveConfig(env: Record<string, unknown>): OneDriveConfig | n
 class GraphError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 const NOT_CONNECTED = "OneDrive is not connected. MA001 must connect the VAPS Microsoft account in VAPS Central.";
 /** Messages shown to employees never include tokens, codes, IDs, the folder link or Graph response bodies. */
-const safeMessage = (e: unknown) => e instanceof GraphError
+export const safeMessage = (e: unknown) => e instanceof GraphError
   ? (e.status === 412 ? NOT_CONNECTED : e.status === 401 || e.status === 403 ? "OneDrive refused access (the connected account cannot write to the pilot folder, or its sign-in has expired)." : e.status === 404 ? "The OneDrive pilot folder was not found. It must be a folder in the connected account's own OneDrive (check the folder link in the server settings)." : `OneDrive returned an error (${e.status}).`)
   : "OneDrive could not be reached.";
 
@@ -212,6 +212,38 @@ async function ensureFolder(c: OneDriveConfig, db: D1Database, driveId: string, 
     if (!existing.folder) throw new GraphError(409, "a file has the folder's name");
     return existing;
   }
+}
+
+/**
+ * The folder operations the daily backup needs (server/backup.ts), in the same connected OneDrive. Unlike job files,
+ * a backup file has a fixed name, so writing it again replaces it.
+ */
+export async function backupDrive(c: OneDriveConfig, db: D1Database) {
+  const { driveId, id: parentId } = await parentFolder(c, db);
+  const item = (id: string) => `/drives/${driveId}/items/${id}`;
+  return {
+    parentId,
+    folder: async (inside: string, name: string) => (await ensureFolder(c, db, driveId, inside, name)).id,
+    /** Everything in a folder: name → size. */
+    async list(folder: string) {
+      const out = new Map<string, number>();
+      type Page = { value: { name: string; size?: number }[]; "@odata.nextLink"?: string };
+      for (let path: string | undefined = `${item(folder)}/children?$select=name,size&$top=200`; path;) {
+        const page: Page = await graph<Page>(c, db, "GET", path);
+        for (const f of page.value) out.set(f.name, f.size ?? 0);
+        const next = page["@odata.nextLink"];
+        if (next && !next.startsWith(GRAPH + "/")) throw new GraphError(502, "next page");
+        path = next?.slice(GRAPH.length);
+      }
+      return out;
+    },
+    async put(folder: string, name: string, bytes: ArrayBuffer) {
+      const saved = await graph<{ size?: number }>(c, db, "PUT", `${item(folder)}:/${seg(name)}:/content?@microsoft.graph.conflictBehavior=replace`, bytes);
+      if (saved.size !== bytes.byteLength) throw new GraphError(502, "size after upload");
+    },
+    /** Moves one item to the OneDrive recycle bin. */
+    remove: async (folder: string, name: string) => { await graph(c, db, "DELETE", `${item(folder)}:/${seg(name)}`); },
+  };
 }
 
 const folderName = (jobId: string) => { if (!/^[A-Za-z0-9][A-Za-z0-9._~-]{0,120}$/.test(jobId)) throw new GraphError(400, "job id"); return jobId; };

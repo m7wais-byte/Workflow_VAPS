@@ -48,6 +48,8 @@ const localBindingConfig = {
         // Preview URLs would expose unreviewed versions outside the Access policy on the workers.dev address.
         preview_urls: false,
         observability: { enabled: true },
+        // The daily backup (server/backup.ts): 02:00 Oman time, and 03:00 in case the first run failed. Times are UTC.
+        triggers: { crons: ["0 22,23 * * *"] },
       }
     : {}),
   d1_databases: d1
