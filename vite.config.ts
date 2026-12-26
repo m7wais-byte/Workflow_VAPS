@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
 import { execSync } from "node:child_process";
+import { BACKUP_CRON, LAUNCH_CRON } from "./worker/crons";
 
 // Build identifier shown by GET /api/deployment, so the running deployment can be matched to a commit.
 const buildId = (() => {
@@ -44,12 +45,12 @@ const localBindingConfig = {
         name: deployTarget.workerName,
         // Settings and secrets are kept in the Cloudflare dashboard; a deploy must never remove them.
         keep_vars: true,
-        workers_dev: true,
-        // Preview URLs would expose unreviewed versions outside the Access policy on the workers.dev address.
+        // Staff use central.vapsgateway.com, a custom domain set in the dashboard. The workers.dev address stays off, and so do
+        // preview URLs, which would expose unreviewed versions.
+        workers_dev: false,
         preview_urls: false,
         observability: { enabled: true },
-        // The daily backup (server/backup.ts): 02:00 Oman time, and 03:00 in case the first run failed. Times are UTC.
-        triggers: { crons: ["0 22,23 * * *"] },
+        triggers: { crons: [BACKUP_CRON, LAUNCH_CRON] },
       }
     : {}),
   d1_databases: d1

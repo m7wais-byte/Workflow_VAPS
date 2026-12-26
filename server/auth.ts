@@ -345,7 +345,7 @@ export const ALREADY_SENT = "This employee already has a working activation link
  * sign-in email saved on the account. Nothing about the account itself changes until the employee uses the link.
  * `expectedEmail` is the address the Administrator saw: if it changed meanwhile, nothing is sent.
  */
-export async function createActivation(db: D1Database, admin: Admin, input: { employeeId: string; expectedEmail: unknown; onlyIfNone?: boolean }, ttlHours: number, now = new Date()) {
+export async function createActivation(db: D1Database, admin: Pick<Admin, "employeeId">, input: { employeeId: string; expectedEmail: unknown; onlyIfNone?: boolean }, ttlHours: number, now = new Date()) {
   const at = now.toISOString();
   const account = await db.prepare(`SELECT a.id, a.email FROM accounts a WHERE a.employee_id = ? AND ${NEEDS_ACTIVATION}`).bind(input.employeeId).first<{ id: string; email: string }>();
   if (!account) throw fail(409, NOT_FOR_ACTIVATION);

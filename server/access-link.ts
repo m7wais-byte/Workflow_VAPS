@@ -4,15 +4,15 @@
  * not certainly sent is withdrawn.
  */
 import { fail } from "./http";
-import { cancelInvitation, normalizeEmail, validEmail } from "./auth";
-import { mailerFrom, recipientAllowed, RECIPIENT_BLOCKED, type Mail } from "./mail";
+import { audit, cancelInvitation, createActivation, normalizeEmail, validEmail } from "./auth";
+import { ACTIVATION_SUBJECT, activationMail, mailerFrom, recipientAllowed, RECIPIENT_BLOCKED, type Mail } from "./mail";
 import { deliver, invitationResults, recordInvitation, type LinkEvent } from "./notify";
 
 type Env = Record<string, unknown>;
 export const linkHours = (env: Env) => { const n = Number(env.INVITE_TTL_HOURS); return Number.isFinite(n) && n >= 1 && n <= 336 ? n : 72; };
 
 /** Everything that must be true before a link is created. Returns the mail mode and the address the link opens. */
-export async function prepareAccessLink(env: Env, db: D1Database, request: Request, q: { event: LinkEvent; employee: { id: string; name: string }; email: unknown; subject: string; group: boolean }) {
+export async function prepareAccessLink(env: Env, db: D1Database, origin: string, q: { event: LinkEvent; employee: { id: string; name: string }; email: unknown; subject: string; group: boolean }) {
   const noun = q.event;
   const mailer = mailerFrom(env);
   if (!mailer) throw fail(503, `Email is not configured on this server, so no ${noun} was sent. See AUTHENTICATION.md → Email for invitations.`);
@@ -25,7 +25,7 @@ export async function prepareAccessLink(env: Env, db: D1Database, request: Reque
     if (!unknown && validEmail(normalizeEmail(q.email))) await recordInvitation(db, { event: q.event, employeeId: q.employee.id, recipient: q.email, subject: q.subject, status: "blocked", error: RECIPIENT_BLOCKED });
     throw fail(403, `${RECIPIENT_BLOCKED} No ${noun} was issued.`);
   }
-  return { mailer, dashboard: configured || new URL(request.url).origin };
+  return { mailer, dashboard: configured || origin };
 }
 
 /** Sends the email of a link that was just created; withdraws the link when it was not certainly sent. */
@@ -42,4 +42,19 @@ export async function sendAccessLink(env: Env, db: D1Database, mailer: NonNullab
   // Outcome unknown: the email may still arrive, but its link no longer works. Never re-sent automatically.
   if (sent.status === "uncertain") throw fail(502, `Microsoft 365 did not confirm the ${noun} email. The ${noun} was cancelled, so if that email arrives its link will not work. Send a new ${noun} when ready.`);
   throw fail(sent.status === "blocked" ? 403 : 502, `${sent.last_error || `The ${noun} email could not be sent.`} ${noun === "invitation" ? "No invitation was issued" : `${Noun} link withdrawn`}; please retry.`);
+}
+
+/**
+ * One activation email to an existing account (server/auth.ts createActivation decides whether the account needs one).
+ * `group` never replaces a working link and never sends again while the last result is unknown.
+ */
+export async function sendActivation(env: Env, db: D1Database, who: { accountId?: string; employeeId: string }, q: { employee: { id: string; name: string }; email: unknown; group: boolean; origin: string }) {
+  const { employee, group } = q;
+  const { mailer, dashboard } = await prepareAccessLink(env, db, q.origin, { event: "activation", employee, email: q.email, subject: ACTIVATION_SUBJECT, group });
+  const activation = await createActivation(db, who, { employeeId: employee.id, expectedEmail: q.email, onlyIfNone: group }, linkHours(env));
+  // The token travels only in the link's #fragment, which browsers never send to a server or in a Referer.
+  const link = `${dashboard}/#invite=${activation.token}`;
+  await sendAccessLink(env, db, mailer, { event: "activation", employeeId: employee.id, accountId: activation.accountId, token: activation.token, mail: activationMail({ to: activation.email, name: employee.name, employeeId: employee.id, link, expiresAt: activation.expiresAt, dashboard }) });
+  await audit(db, { ...who, action: "account.activation_sent", target: activation.accountId, detail: { employeeId: employee.id, email: activation.email, expiresAt: activation.expiresAt, mail: mailer.mode } });
+  return { accountId: activation.accountId, employeeId: employee.id, email: activation.email, expiresAt: activation.expiresAt, mail: mailer.mode, ...(mailer.mode === "test" ? { testLink: link } : {}) };
 }

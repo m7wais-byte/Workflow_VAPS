@@ -2,6 +2,8 @@
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
 import { scheduledBackup } from "../server/backup";
+import { sendLaunchEmails } from "../server/launch";
+import { LAUNCH_CRON } from "./crons";
 
 interface Env {
   ASSETS: Fetcher;
@@ -45,8 +47,9 @@ const worker = {
     return handler.fetch(request, env, ctx);
   },
 
-  /** Cron Trigger (vite.config.ts): the daily backup. */
-  async scheduled(controller: { scheduledTime: number }, env: Env): Promise<void> {
+  /** Cron Triggers (worker/crons.ts): the daily backup, and approved launch emails. */
+  async scheduled(controller: { scheduledTime: number; cron: string }, env: Env): Promise<void> {
+    if (controller.cron === LAUNCH_CRON) { await sendLaunchEmails(env as unknown as Parameters<typeof sendLaunchEmails>[0]); return; }
     await scheduledBackup(env as unknown as Parameters<typeof scheduledBackup>[0], new Date(controller.scheduledTime));
   },
 };
