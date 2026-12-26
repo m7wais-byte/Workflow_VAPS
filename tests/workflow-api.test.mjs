@@ -18,7 +18,7 @@ test("shared summary access, updates, privacy, and revocation",{skip:!base||!ses
  assert.equal((await put(1,"link","b".repeat(64))).status,409);
  assert.equal((await put(1,"signed-in")).status,200);
  assert.equal((await fetch(url)).status,401);
- assert.equal((await fetch(url,{headers:{"oai-authenticated-user-id":"local-test"}})).status,200);
+ assert.equal((await fetch(url,{headers:{"oai-authenticated-user-id":"local-test"}})).status,401,"a request header is not a sign-in");
  assert.equal((await put(1,"link")).status,409,"stale revision cannot overwrite a newer summary");
  const updated={...summary,nodes:[{id:"created",label:"Job created",state:"active"}]};
  assert.equal((await put(2,"link",key,updated)).status,200);

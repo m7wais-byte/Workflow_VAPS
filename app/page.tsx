@@ -368,7 +368,7 @@ type CoordinationDetails = {
   requiredItems: string;
 };
 
-type WorkspaceView = "inventory" | "requests" | "pvt-lab" | "dashboard" | "my-work" | "planning" | "overview" | "jobs" | "new-job" | "sampling" | "settings" | "profile";
+type WorkspaceView = "requests" | "pvt-lab" | "dashboard" | "my-work" | "planning" | "overview" | "jobs" | "new-job" | "sampling" | "settings" | "profile";
 
 const workflowStageNames = ["Job Setup", "Sampling Preparation", "Sampling Data", "Report Preview", "Final Report"];
 const samplingSources: SamplingSource[] = ["Open Hole – Field Sampling", "Open Hole – Lab Transfer", "Cased Hole (Bottomhole / Downhole Sampling)", "Wellhead Sampling", "Separator Sampling", "Station Sampling", "Other"];
@@ -486,8 +486,8 @@ const gorUnits = ["scf/STB", "Sm³/Sm³", "m³/m³", "Mscf/STB"];
 const cgrUnits = ["STB/MMscf", "bbl/MMscf", "Sm³/MSm³", "m³/m³"];
 const worUnits = ["bbl/bbl", "STB/STB", "m³/m³"];
 const bswUnits = ["% vol"];
-const navItems = ["Dashboard", "My work", "Jobs", "Sampling", "Laboratory", "Requests", "Inventory", "Settings"];
-const navIcons = [LayoutDashboard, Inbox, BriefcaseBusiness, FlaskConical, ListChecks, ClipboardList, PackageSearch, Settings];
+const navItems = ["Dashboard", "My work", "Jobs", "Sampling", "Laboratory", "Requests", "Settings"];
+const navIcons = [LayoutDashboard, Inbox, BriefcaseBusiness, FlaskConical, ListChecks, ClipboardList, Settings];
 
 
 const emptySamples = (): Sample[] => ["1.01", "1.02", "1.03"].map((id) => ({
@@ -520,7 +520,7 @@ function Workspace({ session }: { session?: SessionProps }) {
     // Saved records live in browser storage, so they are loaded after mount to keep server and client HTML identical.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     try { setDirectory(loadDirectory()); const raw=store().getItem('vaps-company-v1'); if(raw) setCompany(JSON.parse(raw)); } catch(e) { setDirectoryError(e instanceof Error?e.message:'Could not load settings.'); }
-    const route = (event?: HashChangeEvent) => { if(event && window.confirmSettingsLeave && !window.confirmSettingsLeave()){history.replaceState(null,"",event.oldURL);return;} const parts=location.hash.slice(1).split('/'); if(parts[0]==='settings') { setWorkspaceViewState('settings'); setSettingsPage(parts[1]||''); } else {setWorkspaceViewState((parts[0] || 'my-work') as WorkspaceView);if(parts[0]==='new-job'&&parts[1])setEditorRoute(parts.slice(1));if(parts[0]==='workflow'){if(parts[1])setWorkflowJobId(decodeURIComponent(parts[1]));setOperationTab(parts[2]?.split('?')[0]||'overview');setLegacyView(false);}}; };
+    const route = (event?: HashChangeEvent) => { if(event && window.confirmSettingsLeave && !window.confirmSettingsLeave()){history.replaceState(null,"",event.oldURL);return;} const parts=location.hash.slice(1).split('/'); if(parts[0]==='inventory'){/* An old link: the inventory is Sampling → Cylinders now. */setSamplingTab('cylinders');history.replaceState(null,'','#sampling');parts[0]='sampling';} if(parts[0]==='settings') { setWorkspaceViewState('settings'); setSettingsPage(parts[1]||''); } else {setWorkspaceViewState((parts[0] || 'my-work') as WorkspaceView);if(parts[0]==='new-job'&&parts[1])setEditorRoute(parts.slice(1));if(parts[0]==='workflow'){if(parts[1])setWorkflowJobId(decodeURIComponent(parts[1]));setOperationTab(parts[2]?.split('?')[0]||'overview');setLegacyView(false);}}; };
     route(); window.addEventListener('hashchange',route); return ()=>window.removeEventListener('hashchange',route);
   }, []);
   /** The sampling step an employee should land on for this job's current status. */
@@ -577,7 +577,7 @@ function Workspace({ session }: { session?: SessionProps }) {
     if (view === "new-job") return createdJobId ? hasPermission("jobDetails") && (stage === "job" || hasPermission("sampling") || assignedToSampling()) : hasPermission("createJob");
     // Company-wide figures need their own permission; job details alone grants personal views only.
     if (view === "overview") return hasPermission("companyOverview") && hasPermission("jobDetails");
-    const permission = ({ jobs: "jobDetails", workflow: "jobDetails", planning: "jobDetails", sampling: "sampling", "pvt-lab": "analysis", inventory: "inventory", requests: "requests" } as Record<string, Permission>)[view];
+    const permission = ({ jobs: "jobDetails", workflow: "jobDetails", planning: "jobDetails", sampling: "sampling", "pvt-lab": "analysis", requests: "requests" } as Record<string, Permission>)[view];
     return !permission || hasPermission(permission);
   };
   useEffect(() => {
@@ -1994,7 +1994,7 @@ function Workspace({ session }: { session?: SessionProps }) {
         </div>
         <nav aria-label="Primary navigation">
           <p className="nav-label">WORKSPACE</p>{hasPermission("createJob") && <button type="button" className="nav-item" onClick={startNewJob}><Plus size={18} /> Create new job</button>}
-          {navItems.map((item, index) => { const NavIcon = navIcons[index]; const view = ({ Dashboard: "dashboard", "My work": "my-work", Jobs: "jobs", Sampling: "sampling", Laboratory: "pvt-lab", Requests: "requests", Inventory: "inventory", Settings: "settings" } as Record<string, string>)[item]; if (!canView(view)) return null;
+          {navItems.map((item, index) => { const NavIcon = navIcons[index]; const view = ({ Dashboard: "dashboard", "My work": "my-work", Jobs: "jobs", Sampling: "sampling", Laboratory: "pvt-lab", Requests: "requests", Settings: "settings" } as Record<string, string>)[item]; if (!canView(view)) return null;
             // Inside a job, the view the employee came from stays highlighted.
             const here = workspaceView === "workflow" ? returnTo : workspaceView === "planning" ? "my-work" : workspaceView === "overview" ? "dashboard" : workspaceView;
             const badge = item === "Sampling" ? nowItems.filter((i) => i.area === "Sampling").length : item === "Laboratory" ? nowItems.filter((i) => ["PVT", "Chemical", "QC"].includes(i.area)).length : item === "My work" ? nowItems.length : 0;
@@ -2027,7 +2027,7 @@ function Workspace({ session }: { session?: SessionProps }) {
       </div>; })()}<main className={workspaceView === "my-work" ? "inbox-main" : ""}>
         <header className="topbar">
           <button className="menu-button" type="button" aria-label="Open menu">☰</button>
-          <div className="breadcrumb"><span>{workspaceView === "inventory" ? "Inventory" : workspaceView === "requests" ? "Laboratory" : workspaceView === "settings" ? "Settings" : workspaceView === "profile" ? "Employee" : "Workspace"}</span><b>/</b><strong>{workspaceView === "workflow" ? (workflowJob?.jobNumber || "Job workflow") : workspaceView === "inventory" ? "Cylinder inventory" : workspaceView === "requests" ? "Requests" : workspaceView === "settings" ? ({company:"Company",clients:"Clients",employees:"Employees",authorization:"Authorization",accounts:"Sign-in accounts",tests:"Tests",equipment:"Laboratory equipment","request-lists":"Request Book lists",departments:"Departments & Positions"}[settingsPage] || "Overview") : workspaceView === "profile" ? "My Profile" : workspaceView === "my-work" ? "My work" : workspaceView === "dashboard" ? "Dashboard" : workspaceView === "planning" ? "Weekly plan" : workspaceView === "overview" ? "Activity log" : workspaceView === "jobs" ? "Jobs" : workspaceView === "sampling" ? (samplingTab === "reports" ? "Sampling · Sampling Reports" : "Sampling") : workspaceView === "pvt-lab" ? "Laboratory" : client || currentJob ? displayJobId : "New job"}</strong></div>
+          <div className="breadcrumb"><span>{workspaceView === "requests" ? "Laboratory" : workspaceView === "settings" ? "Settings" : workspaceView === "profile" ? "Employee" : "Workspace"}</span><b>/</b><strong>{workspaceView === "workflow" ? (workflowJob?.jobNumber || "Job workflow") : workspaceView === "requests" ? "Requests" : workspaceView === "settings" ? ({company:"Company",clients:"Clients",employees:"Employees",authorization:"Authorization",accounts:"Sign-in accounts",tests:"Tests",equipment:"Laboratory equipment","request-lists":"Request Book lists",departments:"Departments & Positions"}[settingsPage] || "Overview") : workspaceView === "profile" ? "My Profile" : workspaceView === "my-work" ? "My work" : workspaceView === "dashboard" ? "Dashboard" : workspaceView === "planning" ? "Weekly plan" : workspaceView === "overview" ? "Activity log" : workspaceView === "jobs" ? "Jobs" : workspaceView === "sampling" ? (samplingTab === "reports" ? "Sampling · Sampling Reports" : "Sampling") : workspaceView === "pvt-lab" ? "Laboratory" : client || currentJob ? displayJobId : "New job"}</strong></div>
           <div className="top-actions">
             <button className="settings-shortcut" type="button" onClick={() => { setWorkspaceView("settings"); }}><Settings size={18} aria-hidden="true" />Settings</button>
             {workspaceView === "my-work" || workspaceView === "dashboard" ? <span className="top-date">{dashboardDate}</span> : <span className="local-pill"><span className="status-dot" /> {serverMode ? "Shared workspace" : "Local demo"}</span>}
@@ -2089,7 +2089,8 @@ function Workspace({ session }: { session?: SessionProps }) {
             <>
               <section className="page-intro operations-page-intro"><div><span className="eyebrow">SAMPLING · OPERATIONS CONTROL</span><h1>Sampling</h1><p>Sampling activities and their sampling reports, kept on the same job record from preparation to approval.</p></div></section>
               <div className="sampling-tabs" role="tablist" aria-label="Sampling sections"><button type="button" role="tab" aria-selected={samplingTab === "jobs"} className={samplingTab === "jobs" ? "active" : ""} onClick={() => setSamplingTab("jobs")}><FlaskConical size={16} aria-hidden="true" />My sampling work<span>{mySamplingWork.length}</span></button><button type="button" role="tab" aria-selected={samplingTab === "reports"} className={samplingTab === "reports" ? "active" : ""} onClick={() => setSamplingTab("reports")}><FileText size={16} aria-hidden="true" />Sampling Reports<span>{reportsWorkspaceJobs.length}</span></button><button type="button" role="tab" aria-selected={samplingTab === "cylinders"} className={samplingTab === "cylinders" ? "active" : ""} onClick={() => setSamplingTab("cylinders")}><PackageSearch size={16} aria-hidden="true" />Cylinders<span>{bottleInventory.filter((c) => { const st = cylStatus(c.serial).state; return st === "returned" || st === "not-checked" || st === "checking"; }).length}</span></button></div>
-              {samplingTab === "cylinders" ? <CylinderRegister cylinders={bottleInventory} status={cylStatus} records={cylinderRecords} canEdit={hasPermission("inventory") && hasPermission("sampling")} me={currentEmployee.id} name={employeeName} onSave={saveCylinderRecords} onOpenJob={(id) => { const j = jobs.find((x) => x.id === id); if (j) openOperation(j); }} /> : samplingTab === "jobs" ? <>
+              {samplingTab === "cylinders" ? <>{hasPermission("inventory") && <BottleSettings inventory={bottleInventory} loadError={bottleLoadError} onAdd={(bottle) => { const invalid = validateBottle(bottle, bottleInventory); if (invalid || bottleLoadError) throw new Error(invalid || bottleLoadError); const next = [...customBottles, bottle]; store().setItem(bottleStorageKey, JSON.stringify(next)); setCustomBottles(next); }} />}
+                <CylinderRegister cylinders={bottleInventory} status={cylStatus} records={cylinderRecords} canEdit={hasPermission("inventory") && hasPermission("sampling")} me={currentEmployee.id} name={employeeName} onSave={saveCylinderRecords} onOpenJob={(id) => { const j = jobs.find((x) => x.id === id); if (j) openOperation(j); }} /></> : samplingTab === "jobs" ? <>
               {(() => {
                 const row = (item: JobRecord, mine: boolean) => { const status = samplingStatus(item, responsibilities); const team = samplingTeam(item); const unseen = mine ? unseenEvents(item) : []; const sent = item.operations?.dispatchedAt; return <tr key={item.id} className={mine && status.owner === currentEmployee.id ? "needs-action" : undefined}><td><button type="button" className="table-job-link" onClick={() => openSamplingTask(item)}>{item.jobNumber}</button><small>{item.clientName}</small>{unseen.some((key) => key.startsWith("assign:")) && <span className="status-pill new-pill">New assignment</span>}{unseen.some((key) => key.startsWith("return:")) && <span className="status-pill returned-pill">Returned</span>}{unseen.some((key) => key.startsWith("review:") || key.startsWith("report:")) && <span className="status-pill new-pill">New for review</span>}</td><td><strong>{item.fieldArea || "Field not recorded"}</strong><small>{item.wellMode === "multiple" ? (item.wells || []).filter(Boolean).join(", ") : item.well || "Well not recorded"}</small></td><td><strong>{item.samplingSource === "Other" && item.otherSamplingType ? `Other — ${item.otherSamplingType}` : item.samplingSource}</strong></td><td><strong>{employeeName(team[0])}</strong><small>{team.length > 1 ? "Supporting: " + team.slice(1).map(employeeName).join(", ") : "No supporting employees"}</small></td><td><small>Sent {sent ? reportDate(sent) : "not recorded"}</small><small className={isOverdue(item) ? "overdue-text" : ""}>Due {item.dueDate ? reportDate(item.dueDate) : "not set"}</small></td><td><span className={`status-pill ${status.key === "returned" ? "returned-pill" : status.key === "report-approved" ? "flow-closed" : "flow-active"}`}>{status.label}</span><small>Next: {status.next}{status.owner ? ` · ${employeeName(status.owner)}` : ""}</small></td><td><button type="button" className={mine && (status.owner === currentEmployee.id || (status.team && team.includes(currentEmployee.id))) ? "primary-button register-action" : "continue-button"} onClick={() => openSamplingTask(item)}>{samplingActionLabel(item)} <ChevronRight size={14} /></button></td></tr>; };
                 const head = <thead><tr><th>Job</th><th>Field / Well</th><th>Sampling type</th><th>Assigned</th><th>Dates</th><th>Status · next action</th><th aria-label="Action" /></tr></thead>;
@@ -2130,17 +2131,6 @@ function Workspace({ session }: { session?: SessionProps }) {
             </>
           ) : workspaceView === "requests" ? (
             <RequestsPanel key={currentEmployee.id} me={{ id: currentEmployee.id, name: currentEmployee.name }} canOverview={hasPermission("requestsOverview")} lists={requestLists} />
-          ) : workspaceView === "inventory" ? (
-            <>
-              <section className="page-intro inventory-intro"><div><span className="eyebrow">INVENTORY · CYLINDERS</span><h1>Inventory</h1><p>Manage cylinder types, serial numbers and capacities.</p></div></section>
-              <BottleSettings inventory={bottleInventory} loadError={bottleLoadError} onAdd={(bottle) => {
-                const invalid = validateBottle(bottle, bottleInventory);
-                if (invalid || bottleLoadError) throw new Error(invalid || bottleLoadError);
-                const next = [...customBottles, bottle];
-                store().setItem(bottleStorageKey, JSON.stringify(next));
-                setCustomBottles(next);
-              }} />
-            </>
           ) : workspaceView === "settings" ? (
             <>
               <SettingsShell page={settingsPage} can={hasPermission} isAdministrator={currentEmployee.id === administratorId} overviewExtra={currentEmployee.id === administratorId ? <>{session && <DataImportPanel onImported={(notice) => session.reload(notice)} />}<DataExportPanel actorId={currentEmployee.id} /></> : null}>

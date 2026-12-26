@@ -92,6 +92,6 @@ jobs:
             echo "### Deployed to the Cloudflare test environment"
             echo "- Commit: \`$(git rev-parse --short=12 HEAD)\`"
             echo "- Worker: \`$VAPS_DEPLOY_WORKER_NAME\` · D1: \`$VAPS_DEPLOY_D1_NAME\` · R2: \`$VAPS_DEPLOY_R2_BUCKET\`"
-            grep -oE 'https://[^ ]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -1 | sed 's/^/- Address: /'
-            echo "- Check the running build: open \`/api/deployment\` on that address (after signing in through Access)."
+            echo "- Address: https://central.vapsgateway.com"
+            echo "- Check the running build: open \`/api/deployment\` on that address."
           } >> "$GITHUB_STEP_SUMMARY"

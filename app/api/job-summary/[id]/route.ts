@@ -13,7 +13,7 @@ export async function GET(request: Request, context: Context) {
  const { id } = await context.params; if (!validId(id)) return reply({ error: "Summary not found" }, 404);
  try { const row = await summaryDb().prepare("SELECT audience, payload, revision FROM job_summaries WHERE id = ?").bind(id).first<{ audience: string; payload: string; revision: number }>();
  if (!row) return reply({ error: "This summary is unavailable or sharing has stopped." }, 404);
- if (row.audience === "signed-in" && !request.headers.get("oai-authenticated-user-id")) return reply({ error: "Sign in to view this summary" }, 401);
+ if (row.audience === "signed-in" && !(await requireEmployee(request)).ok) return reply({ error: "Sign in to view this summary" }, 401);
  return reply({ summary: sanitizeSummary(JSON.parse(row.payload)), revision: row.revision });
  } catch { return reply({ error: "Summary is temporarily unavailable. Please retry." }, 503); }
 }

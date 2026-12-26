@@ -27,7 +27,7 @@ export function POST(request: Request) {
     const employee = ctx.directory?.employees.find((e) => e.id === body.employeeId && e.active);
     if (!employee) throw fail(400, "Choose an active employee from the directory.");
     const group = body.group === true;
-    const { mailer, dashboard } = await prepareAccessLink(env, db, request, { event: "invitation", employee, email: body.email, subject: INVITATION_SUBJECT, group });
+    const { mailer, dashboard } = await prepareAccessLink(env, db, new URL(request.url).origin, { event: "invitation", employee, email: body.email, subject: INVITATION_SUBJECT, group });
     const invitation = await createInvitation(db, who, { employeeId: employee.id, employeeName: employee.name, email: body.email, onlyIfNone: group }, linkHours(env));
     // The token travels only in the link's #fragment, which browsers never send to a server or in a Referer.
     const link = `${dashboard}/#invite=${invitation.token}`;

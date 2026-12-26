@@ -170,15 +170,28 @@ export function activationMail(input: { to: string; name: string; employeeId: st
   const lines = {
     intro: "Your Workflow VAPS account is ready. Choose your password to activate it.",
     expiry: `The link is personal, works once and expires on ${expires}.`,
-    again: "If a Cloudflare page asks for your email and a code first, complete it, then open the link in this email again.",
     warning: "If you were not expecting this email, ignore it. Nobody at VAPS will ask you for your password.",
   };
-  const text = [`Hello ${input.name},`, "", lines.intro, input.link, "", lines.expiry, lines.again, "",
+  const text = [`Hello ${input.name},`, "", lines.intro, input.link, "", lines.expiry, "",
     `After that, sign in at ${input.dashboard} with this email address or your employee ID (${input.employeeId}) and your password.`, "", lines.warning].join("\n");
-  const html = `<p>Hello ${escape(input.name)},</p><p>${lines.intro}</p><p><a href="${escape(input.link)}">Choose your password</a></p><p>${escape(lines.expiry)}</p><p>${lines.again}</p>`
+  const html = `<p>Hello ${escape(input.name)},</p><p>${lines.intro}</p><p><a href="${escape(input.link)}">Choose your password</a></p><p>${escape(lines.expiry)}</p>`
     + `<p>After that, sign in at <a href="${escape(input.dashboard)}">${escape(input.dashboard)}</a> with this email address or your employee ID (<strong>${escape(input.employeeId)}</strong>) and your password.</p>`
     + `<p style="color:#6b818c">${lines.warning}</p>`;
   return { to: input.to, subject: ACTIVATION_SUBJECT, text, html };
+}
+
+export const WELCOME_SUBJECT = "Welcome to VAPS Central – Workflow Launch";
+/** The launch announcement, in the wording VAPS approved (24 December 2026). It carries no link; the activation email follows. */
+export function welcomeMail(to: string): Mail {
+  const body = [
+    "We are pleased to introduce VAPS Central, our new digital platform designed to simplify daily operations, enhance collaboration, and improve visibility across our teams.",
+    "Starting with the Workflow module, we are taking our first step towards a more connected and efficient working environment.",
+    "You will receive an individual activation link to set up your account and access the system.",
+    "Your participation and feedback will be valuable as we begin this new journey together.",
+  ], last = "Welcome to VAPS Central!";
+  const text = ["Dear Team,", ...body, last, "Best regards,\nVAPS Management"].join("\n\n");
+  const html = `<p>Dear Team,</p>${body.map((p) => `<p>${escape(p)}</p>`).join("")}<p><strong>${last}</strong></p><p>Best regards,<br><strong>VAPS Management</strong></p>`;
+  return { to, subject: WELCOME_SUBJECT, text, html };
 }
 
 /** "2026-12-07 09:30 UTC" */

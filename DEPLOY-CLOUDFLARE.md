@@ -4,7 +4,7 @@ The Sites edition runs on a **VAPS-owned Cloudflare account** as a private test 
 
 | Piece | Name | Notes |
 |---|---|---|
-| Worker (the app) | `vaps-workflow-test` | Addresses: `https://central.vapsgateway.com` (staff) and `https://vaps-workflow-test.<account subdomain>.workers.dev`, both protected by Cloudflare Access |
+| Worker (the app) | `vaps-workflow-test` | Address: `https://central.vapsgateway.com`. The `workers.dev` address is turned off by the build (`vite.config.ts`, `workers_dev: false`), so the steps below that use it apply only to a new environment, before it has a domain of its own |
 | D1 database | `vaps-test-db` | Jobs, settings, accounts, sessions, audit log |
 | R2 bucket | `vaps-test-files` | Uploaded files (workbooks, G-sheets, report documents, staff profile photos) |
 | Deploy workflow | `.github/workflows/deploy-test.yml` | Runs on every push to the `deploy/test` branch |
@@ -106,7 +106,16 @@ The domain `vapsgateway.com` is on this Cloudflare account. `central.vapsgateway
 
 **Deploys keep the domain.** The build configuration lists no routes, so `wrangler deploy` neither adds nor removes custom domains set in the dashboard. Check *Domains* after the next deploy anyway.
 
-**Removing Access** (only after the sign-in test passes and VAPS approves): delete the `central.vapsgateway.com` application and turn off Access on the workers.dev address. Turnstile and the staff password sign-in stay.
+**Removing Access** (only after the sign-in test passes and VAPS approves): delete the `central.vapsgateway.com` application, after the workers.dev address is off. Turnstile and the staff password sign-in stay. Then check, signed out: the sign-in page opens with the security check, `/api/workspace` answers `401`, and the workers.dev address does not open.
+
+### Staff launch
+`scripts/launch/launch.mjs` runs on a computer signed in to the VAPS Cloudflare account (`npx wrangler login`). Nobody has to be signed in to VAPS Central. Without `--apply` each command only shows what it would do.
+1. `status`: every account, its address and where it stands.
+2. `reset --apply <number>`: every active account with a work email returns to pending activation. Take a backup first. It refuses until the Administrator has signed in with the email address the account has now.
+3. `send --apply <number>`: only after VAPS approves the list. The Worker sends the welcome message to everyone, then each personal activation link, within 5 minutes (`server/launch.ts`).
+4. `status` again: "sent" for everyone. A link that was not sent goes again with another `send`, which leaves out working links and employees who already activated; the welcome message is never sent twice.
+
+If the Administrator cannot receive the link, give the account another address (`UPDATE accounts SET email = …` with an `account.email_changed` audit row) and use "Forgot your password" on the sign-in page.
 
 ### OneDrive pilot settings (ONEDRIVE-PILOT.md, step 2)
 Where that document says "Sites panel", use *Worker → Settings → Variables and Secrets*:

@@ -15,7 +15,7 @@ const reference = (id: string) => id.slice(0, 8).toUpperCase();
 type Row = { id: string; audience: string; event: string; job_id: string | null; employee_id: string | null; recipient: string; subject: string; status: string; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; updated_at: string; next: "retry" | "check-sent-items" | null };
 type Log = { config: { provider: string | null; sender: string | null; dashboard: string | null; allowedRecipients: string[] | "everyone"; staffEvents: string[]; clientEvents: string[] }; messages: Row[] };
 
-const statusLabel: Record<string, string> = { sent: "Sent", queued: "Queued", sending: "Sending", failed: "Failed", blocked: "Blocked", uncertain: "Outcome unknown" };
+const statusLabel: Record<string, string> = { sent: "Sent", queued: "Queued", sending: "Sending", failed: "Failed", blocked: "Blocked", uncertain: "Outcome unknown", scheduled: "Scheduled", skipped: "Not sent" };
 
 export function EmailLog() {
   const [log, setLog] = useState<Log | null>(null);
@@ -55,7 +55,7 @@ export function EmailLog() {
     {log && (log.messages.length ? <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Created</th><th>Email</th><th>To</th><th>Status</th><th>Actions</th></tr></thead><tbody>
       {log.messages.map((m) => <tr key={m.id}>
         <td>{ukDateTime(m.created_at)}</td>
-        <td>{m.subject}<small>{m.audience === "invite" ? (m.event === "activation" ? "Activation" : "Invitation") : m.audience === "client" ? "Client" : "Employee"} · {m.event}{m.job_id ? " · " + m.job_id : ""}{m.audience !== "invite" ? " · Ref " + reference(m.id) : ""}</small></td>
+        <td>{m.subject}<small>{m.audience === "invite" ? (m.event === "activation" ? "Activation" : "Invitation") : m.audience === "client" ? "Client" : m.audience === "launch" ? "Launch" : "Employee"} · {m.event}{m.job_id ? " · " + m.job_id : ""}{m.audience !== "invite" ? " · Ref " + reference(m.id) : ""}</small></td>
         <td>{m.recipient}</td>
         <td>{statusLabel[m.status] || m.status}<small>{m.sent_at ? "Sent " + ukDateTime(m.sent_at) : m.last_error || ""}{m.attempts > 1 ? ` · ${m.attempts} attempts` : ""}</small></td>
         <td><div className="row-actions">

@@ -35,7 +35,7 @@ import { escape, isUncertain, mailerFrom, recipientAllowed, RECIPIENT_BLOCKED, V
 export type StaffEvent = "assignment" | "review" | "returned";
 export type ClientEvent = "sampling-report" | "interim" | "final-report";
 export type OutboxRow = { id: string; dedupe_key: string; audience: string; event: string; job_id: string | null; employee_id: string | null; recipient: string; subject: string; text_body: string | null; html_body: string | null; status: string; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; updated_at: string };
-type Queued = { dedupeKey: string; audience: "staff" | "client" | "invite"; event: string; jobId?: string; employeeId?: string; mail: Mail; keepBody?: boolean };
+type Queued = { dedupeKey: string; audience: "staff" | "client" | "invite" | "launch"; event: string; jobId?: string; employeeId?: string; mail: Mail; keepBody?: boolean };
 
 const list = (v: unknown) => String(v || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 export const staffEvents = (env: Record<string, unknown>) => new Set(list(env.NOTIFY_STAFF).filter((e): e is StaffEvent => ["assignment", "review", "returned"].includes(e)));
@@ -196,6 +196,12 @@ async function attempt(env: Record<string, unknown>, db: D1Database, row: Outbox
   return (await db.prepare("SELECT * FROM mail_outbox WHERE id = ?").bind(row.id).first<OutboxRow>())!;
 }
 
+/** A message prepared outside the app (server/launch.ts): stores its text, so a failed one can be retried, and sends it. */
+export async function deliverScheduled(env: Record<string, unknown>, db: D1Database, row: OutboxRow, mail: Mail, at: string) {
+  await db.prepare("UPDATE mail_outbox SET subject = ?, text_body = ?, html_body = ? WHERE id = ?").bind(mail.subject, mail.text, mail.html, row.id).run();
+  return attempt(env, db, row, mail, at);
+}
+
 const mailerSender = (env: Record<string, unknown>) => String(env.MAIL_SENDER || "").trim().toLowerCase() || VAPS_SENDER;
 
 /** What MA001 may do with a row: "retry", "check-sent-items" (outcome unknown: confirm Sent Items first) or nothing. */
@@ -227,7 +233,7 @@ export async function retry(env: Record<string, unknown>, db: D1Database, id: st
 }
 
 export async function outbox(db: D1Database, limit = 100, at = new Date().toISOString()) {
-  const rows = (await db.prepare("SELECT id, audience, event, job_id, employee_id, recipient, subject, status, attempts, last_error, created_at, sent_at, updated_at FROM mail_outbox ORDER BY created_at DESC LIMIT ?").bind(limit).all<Omit<OutboxRow, "dedupe_key" | "text_body" | "html_body">>()).results;
+  const rows = (await db.prepare("SELECT id, audience, event, job_id, employee_id, recipient, subject, status, attempts, last_error, created_at, sent_at, updated_at FROM mail_outbox WHERE event <> 'link-request' ORDER BY created_at DESC LIMIT ?").bind(limit).all<Omit<OutboxRow, "dedupe_key" | "text_body" | "html_body">>()).results;
   return rows.map((r) => ({ ...r, next: nextStep(r, at) }));
 }
 
