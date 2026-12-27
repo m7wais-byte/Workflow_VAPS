@@ -60,6 +60,7 @@ async function account(employeeId, password) {
   return cookieOf((await call('login', 'POST', '/', { json: { username: employeeId, password } })).setCookie);
 }
 const ma = await account('MA001', 'Administrator backup passphrase'), salim = await account('SALIM', 'Coordinator backup passphrase');
+// The simulated days are in 2046, so they never meet a record the tests write with the real date.
 const day = (d) => new Date(Date.parse(d));
 const addFile = async (id, name, content) => { await FILES.put(id, content); await DB.prepare("INSERT INTO files (id, name, size, type, uploaded_by, uploaded_at) VALUES (?, ?, ?, 'text/plain', 'SALIM', ?)").bind(id, name, Buffer.byteLength(content), new Date().toISOString()).run(); };
 const F1 = '11111111-1111-4111-8111-111111111111', F2 = '22222222-2222-4222-8222-222222222222';
@@ -91,14 +92,14 @@ test('before OneDrive is connected the backup fails with a clear reason, and not
 
 test('a backup restores to the same database, without sign-in state', async () => {
   await addFile(F1, 'G-sheet.csv', 'a,b\n1,2'); await addFile(F2, "Lab's results.txt", 'results');
-  await DB.prepare("INSERT INTO settings (key, value, revision, updated_by, updated_at) VALUES ('tricky', ?, 1, 'MA001', '2026-12-24')").bind(long).run().catch(async () => { const cols = (await DB.prepare('PRAGMA table_info(settings)').all()).results.map((c) => c.name); assert.fail('settings columns: ' + cols); });
-  const r = await api.runBackup(env, DB, FILES, undefined, day('2026-12-23T22:00:00Z'));
+  await DB.prepare("INSERT INTO settings (key, value, revision, updated_by, updated_at) VALUES ('tricky', ?, 1, 'MA001', '2046-12-24')").bind(long).run().catch(async () => { const cols = (await DB.prepare('PRAGMA table_info(settings)').all()).results.map((c) => c.name); assert.fail('settings columns: ' + cols); });
+  const r = await api.runBackup(env, DB, FILES, undefined, day('2046-12-23T22:00:00Z'));
   assert.deepEqual(r, { status: 'ok' });
   assert.deepEqual(names('Backups'), ['daily', 'files', 'monthly']);
-  assert.deepEqual(names('Backups/daily'), ['2026-12-24'], 'named by the Oman day');
-  assert.deepEqual(names('Backups/monthly/2026-12'), names('Backups/daily/2026-12-24'));
+  assert.deepEqual(names('Backups/daily'), ['2046-12-24'], 'named by the Oman day');
+  assert.deepEqual(names('Backups/monthly/2046-12'), names('Backups/daily/2046-12-24'));
   assert.deepEqual(names('Backups/files'), [F1, F2]);
-  const { manifest, db, done } = await restore('Backups/daily/2026-12-24');
+  const { manifest, db, done } = await restore('Backups/daily/2046-12-24');
   try {
     const { results: tables } = await DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all();
     assert.deepEqual(Object.keys(manifest.database.tables).sort(), tables.map((t) => t.name).sort());
@@ -115,27 +116,27 @@ test('a backup restores to the same database, without sign-in state', async () =
   } finally { await done(); }
   for (const f of manifest.files) assert.equal(createHash('sha256').update(at('Backups/files/' + f.id).content).digest('hex'), f.sha256);
   assert.ok((await DB.prepare("SELECT COUNT(*) AS n FROM sessions").first('n')) > 0, 'there were sessions to leave out');
-  const all = ['daily/2026-12-24', 'monthly/2026-12'].flatMap((f) => names('Backups/' + f).map((n) => at(`Backups/${f}/${n}`).content.toString())).join('');
+  const all = ['daily/2046-12-24', 'monthly/2046-12'].flatMap((f) => names('Backups/' + f).map((n) => at(`Backups/${f}/${n}`).content.toString())).join('');
   assert.ok(!all.includes((await DB.prepare("SELECT sealed FROM onedrive_auth").first('sealed'))), 'the OneDrive token is never in a backup');
 });
 
 test('the next day copies only new files, keeps the monthly backup, and removes only expired dated folders', async () => {
   const make = (inside, name) => { const item = { id: 'i' + ++od.seq, name, parent: at(inside).id, folder: true }; od.items.set(item.id, item); };
-  for (const n of ['2026-10-25', '2026-10-26', 'keep me', '2026-10']) make('Backups/daily', n);
-  for (const n of ['2025-11', '2025-12', 'notes']) make('Backups/monthly', n);
+  for (const n of ['2046-10-25', '2046-10-26', 'keep me', '2046-10']) make('Backups/daily', n);
+  for (const n of ['2045-11', '2045-12', 'notes']) make('Backups/monthly', n);
   const F3 = '33333333-3333-4333-8333-333333333333'; await addFile(F3, 'new.txt', 'new');
   od.puts = [];
-  assert.equal((await api.runBackup(env, DB, FILES, undefined, day('2026-12-24T22:00:00Z'))).status, 'ok');
+  assert.equal((await api.runBackup(env, DB, FILES, undefined, day('2046-12-24T22:00:00Z'))).status, 'ok');
   assert.deepEqual(od.puts.filter((n) => /^[0-9a-f-]{36}$/.test(n)), [F3]);
   assert.equal(od.puts.filter((n) => n === 'manifest.json').length, 1, 'the monthly backup is written once');
-  assert.deepEqual(names('Backups/daily'), ['2026-10', '2026-10-26', '2026-12-24', '2026-12-25', 'keep me']);
-  assert.deepEqual(names('Backups/monthly'), ['2025-12', '2026-12', 'notes']);
-  assert.equal(JSON.parse(at('Backups/daily/2026-12-25/manifest.json').content).files.length, 3);
+  assert.deepEqual(names('Backups/daily'), ['2046-10', '2046-10-26', '2046-12-24', '2046-12-25', 'keep me']);
+  assert.deepEqual(names('Backups/monthly'), ['2045-12', '2046-12', 'notes']);
+  assert.equal(JSON.parse(at('Backups/daily/2046-12-25/manifest.json').content).files.length, 3);
 });
 
 test('a file missing from storage is reported, and the rest is still backed up', async () => {
   const gone = '44444444-4444-4444-8444-444444444444'; await addFile(gone, 'gone.txt', 'gone'); await FILES.delete(gone);
-  const r = await api.runBackup(env, DB, FILES, undefined, day('2026-12-25T22:00:00Z'));
+  const r = await api.runBackup(env, DB, FILES, undefined, day('2046-12-25T22:00:00Z'));
   assert.equal(r.status, 'ok'); assert.match(r.message, /1 file is listed .*gone\.txt/);
   assert.equal((await api.backupStatus(env, DB)).lastSuccess.missing, 1);
   await DB.prepare('DELETE FROM files WHERE id = ?').bind(gone).run();
@@ -144,23 +145,23 @@ test('a file missing from storage is reported, and the rest is still backed up',
 test('the schedule: the second run repairs a failed first run, and MA001 is emailed only when both fail', async () => {
   api.testOutbox.length = 0;
   od.down = true;
-  assert.equal((await api.scheduledBackup(env, day('2026-12-26T22:00:00Z'))).status, 'error');
+  assert.equal((await api.scheduledBackup(env, day('2046-12-26T22:00:00Z'))).status, 'error');
   assert.equal(api.testOutbox.length, 0, 'the first failure waits for the second run');
   od.down = false;
-  assert.equal((await api.scheduledBackup(env, day('2026-12-26T23:00:00Z'))).status, 'ok');
-  assert.equal(await api.scheduledBackup(env, day('2026-12-26T23:30:00Z')), null, 'one backup a day');
+  assert.equal((await api.scheduledBackup(env, day('2046-12-26T23:00:00Z'))).status, 'ok');
+  assert.equal(await api.scheduledBackup(env, day('2046-12-26T23:30:00Z')), null, 'one backup a day');
   od.down = true;
-  await api.scheduledBackup(env, day('2026-12-27T22:00:00Z')); await api.scheduledBackup(env, day('2026-12-27T23:00:00Z'));
+  await api.scheduledBackup(env, day('2046-12-27T22:00:00Z')); await api.scheduledBackup(env, day('2046-12-27T23:00:00Z'));
   od.down = false;
   assert.equal(api.testOutbox.length, 1); assert.equal(api.testOutbox[0].to, 'ma001@vaps.example'); assert.match(api.testOutbox[0].subject, /failed/);
-  assert.equal(await api.scheduledBackup({ DB, FILES }, day('2026-12-28T22:00:00Z')), null, 'no OneDrive settings: nothing runs');
+  assert.equal(await api.scheduledBackup({ DB, FILES }, day('2046-12-28T22:00:00Z')), null, 'no OneDrive settings: nothing runs');
 });
 
 test('an upload OneDrive stored with the wrong size leaves no manifest', async () => {
   od.shrink = true;
-  assert.equal((await api.runBackup(env, DB, FILES, undefined, day('2026-12-29T22:00:00Z'))).status, 'error');
+  assert.equal((await api.runBackup(env, DB, FILES, undefined, day('2046-12-29T22:00:00Z'))).status, 'error');
   od.shrink = false;
-  assert.ok(!at('Backups/daily/2026-12-30/manifest.json'));
+  assert.ok(!at('Backups/daily/2046-12-30/manifest.json'));
 });
 
 test('only MA001 may see or start a backup, and two cannot run at once', async () => {
