@@ -10,7 +10,8 @@
 // `reset` returns every active account with a work email to "Pending activation": the password, open links and codes stop
 // working and every session ends. Employee records, photos, permissions and history are not touched. It refuses until the
 // Administrator has signed in with the email address the account has now, so the system is never left without anyone who
-// can manage it. `send` queues the welcome message and the activation email of each of them (server/launch.ts).
+// can manage it; `--administrator-untested yes` skips that check when VAPS decides so (recovery: DEPLOY-CLOUDFLARE.md,
+// Staff launch). `send` queues the welcome message and the activation email of each of them (server/launch.ts).
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -58,7 +59,7 @@ export function sendSql(at) {
 }
 
 function main() {
-  const usage = 'node scripts/launch/launch.mjs status|reset|send --remote --db <D1 name> --bucket <R2 bucket name> [--apply <number of accounts>]';
+  const usage = 'node scripts/launch/launch.mjs status|reset|send --remote --db <D1 name> --bucket <R2 bucket name> [--apply <number of accounts>] [--administrator-untested yes]';
   const [command, ...rest] = process.argv.slice(2);
   if (!['status', 'reset', 'send'].includes(command)) throw new Error(usage);
   const args = parseArgs(rest, usage), t = target(args);
@@ -68,7 +69,7 @@ function main() {
   const others = accounts.length - chosen.length;
   if (others) console.log(`Not included: ${accounts.filter((a) => !chosen.includes(a)).map((a) => a.employee_id).join(', ')}`);
   if (command === 'status') return;
-  if (command === 'reset' && !query(t, administratorReadySql)[0].length) throw new Error(`${ADMINISTRATOR} has not signed in with the email address the account has now. Nothing was changed.`);
+  if (command === 'reset' && args['administrator-untested'] !== 'yes' && !query(t, administratorReadySql)[0].length) throw new Error(`${ADMINISTRATOR} has not signed in with the email address the account has now. Nothing was changed.`);
   if (args.apply === undefined) { console.log(`\nNothing was changed. To go ahead with these ${chosen.length} accounts, add: --apply ${chosen.length}`); return; }
   if (!chosen.length || Number(args.apply) !== chosen.length) throw new Error(`--apply must be ${chosen.length}, the number of accounts listed. Nothing was changed.`);
   const dir = mkdtempSync(join(tmpdir(), 'vaps-launch-')), file = join(dir, 'launch.sql');
