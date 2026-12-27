@@ -111,7 +111,7 @@ The domain `vapsgateway.com` is on this Cloudflare account. `central.vapsgateway
 ### Staff launch
 `scripts/launch/launch.mjs` runs on a computer signed in to the VAPS Cloudflare account (`npx wrangler login`). Nobody has to be signed in to VAPS Central. Without `--apply` each command only shows what it would do.
 1. `status`: every account, its address and where it stands.
-2. `reset --apply <number>`: every active account with a work email returns to pending activation. Take a backup first. It refuses until the Administrator has signed in with the email address the account has now.
+2. `reset --apply <number>`: every active account with a work email returns to pending activation. Take a backup first. It refuses until the Administrator has signed in with the email address the account has now; when VAPS decides to skip that check, add `--administrator-untested yes`.
 3. `send --apply <number>`: only after VAPS approves the list. The Worker sends the welcome message to everyone, then each personal activation link, within 5 minutes (`server/launch.ts`).
 4. `status` again: "sent" for everyone. A link that was not sent goes again with another `send`, which leaves out working links and employees who already activated; the welcome message is never sent twice.
 
